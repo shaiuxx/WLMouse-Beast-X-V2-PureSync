@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PureSync</title>
+    <link rel="icon" href="./assets/puresync.ico" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="chassis">
+      <!-- Custom Frameless Titlebar -->
+      <header class="titlebar">
+        <div class="brand-cluster">
+          <span class="brand-ring" aria-hidden="true"></span>
+          <span class="brand-name">PURESYNC</span>
+          <span id="brand-sub" class="brand-sub">BEAST X V2</span>
+        </div>
+        <div class="titlebar-right no-drag">
+          <button id="conn-pill" class="conn-pill is-disconnected" type="button" title="Connect or refresh WLMouse Beast X V2">
+            <span id="conn-dot" class="conn-dot"></span>
+            <span id="conn-label">Connect</span>
+          </button>
+          <button id="btn-min" class="win-btn" type="button" aria-label="Minimize" title="Minimize">
+            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 5h7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          </button>
+          <button id="btn-close" class="win-btn win-close" type="button" aria-label="Minimize to Tray" title="Hide to System Tray">
+            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2L2 8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- ================= MAIN WORKSPACE ================= -->
+        <section class="main-pane">
+          <!-- Telemetry Whisper Strip -->
+          <div class="telemetry-strip glass">
+            <div class="tel-item">
+              <span class="tel-key">FIRMWARE</span>
+              <span id="fw-badge" class="tel-val tel-accent">—</span>
+            </div>
+            <div class="tel-sep"></div>
+            <div class="tel-item tel-right">
+              <span id="clock-key" class="tel-key">PIPELINE</span>
+              <span id="clock-badge" class="tel-val">Offline</span>
+            </div>
+          </div>
+
+          <div class="bento-grid" id="bento-grid">
+            <div class="bento-col bento-col-left">
+              <!-- Card 1: Profile, Sensitivity (DPI), Polling Rate & Calibration -->
+              <section class="card glass" id="card-perf">
+                <div class="prof-row">
+                  <div class="prof-label-wrap">
+                    <span class="row-title">Profile</span>
+                    <button
+                      id="btn-prof-rename"
+                      class="prof-rename-trigger"
+                      type="button"
+                      title="Rename active profile (or double-click a profile)"
+                    >
+                      Rename
+                    </button>
+                  </div>
+                  <div class="seg-group seg-prof-main" id="main-prof-group" role="radiogroup" aria-label="Onboard Profile">
+                    <button type="button" class="seg-btn is-active" data-prof="1">Profile 1</button>
+                    <button type="button" class="seg-btn" data-prof="2">Profile 2</button>
+                    <button type="button" class="seg-btn" data-prof="3">Profile 3</button>
+                  </div>
+                  <div id="prof-rename-bar" class="prof-rename-bar hidden">
+                    <input
+                      id="prof-rename-input"
+                      class="prof-rename-input"
+                      type="text"
+                      maxlength="16"
+                      placeholder="Profile name"
+                      aria-label="Profile name"
+                    />
+                    <button id="btn-prof-save" class="mini-btn mini-gold prof-act-btn" type="button">Save</button>
+                    <button id="btn-prof-cancel" class="mini-btn prof-act-btn" type="button" title="Cancel (Esc)">&times;</button>
+                  </div>
+                </div>
+
+                <div class="hairline"></div>
+
+                <div class="perf-header">
+                  <div class="perf-copy">
+                    <div class="row-title">Sensitivity</div>
+                    <div class="stage-meta-row">
+                      <span class="row-sub" id="dpi-sub">Stage 4</span>
+                      <span class="meta-dot" aria-hidden="true">&middot;</span>
+                      <div class="stage-cnt-capsule" role="group" aria-label="Active Stage Count">
+                        <button id="stage-cnt-dec" class="stage-cnt-btn" type="button" title="Remove DPI stage">&minus;</button>
+                        <span id="stage-cnt-label" class="stage-cnt-label">6 stages</span>
+                        <button id="stage-cnt-inc" class="stage-cnt-btn" type="button" title="Add DPI stage">+</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="dpi-stepper">
+                    <button id="dpi-dec" class="step-btn" type="button" title="-50 DPI">−</button>
+                    <div class="dpi-input-wrap">
+                      <input id="dpi-input" class="dpi-input" type="number" min="50" max="42000" step="50" value="3200" />
+                      <span class="dpi-unit">DPI</span>
+                    </div>
+                    <button id="dpi-inc" class="step-btn" type="button" title="+50 DPI">+</button>
+                  </div>
+                </div>
+
+                <div id="dpi-stages" class="stage-strip" role="group" aria-label="DPI Stages">
+                  <!-- Populated dynamically -->
+                </div>
+
+                <div class="hairline"></div>
+
+                <div class="hz-row">
+                  <span class="row-title">Polling Rate</span>
+                  <div class="seg-group seg-hz" id="hz-group" role="radiogroup" aria-label="Polling Rate">
+                    <button type="button" class="seg-btn" data-hz="1000">1K</button>
+                    <button type="button" class="seg-btn" data-hz="2000">2K</button>
+                    <button type="button" class="seg-btn" data-hz="4000">4K</button>
+                    <button type="button" class="seg-btn is-active" data-hz="8000">8K Hz</button>
+                  </div>
+                </div>
+
+                <div class="hairline"></div>
+
+                <!-- 2x2 Precision Calibration Grid: LOD Slider, Click Debounce, Angle Tune & Angle Snap -->
+                <div class="calib-grid">
+                  <div class="calib-cell">
+                    <div class="row-between">
+                      <span class="calib-label">Lift-Off Distance</span>
+                      <span id="val-lod" class="mono-val">1.2 mm</span>
+                    </div>
+                    <input id="rng-lod" class="lux-range" type="range" min="0.7" max="2.0" step="0.1" value="1.2" />
+                  </div>
+
+                  <div class="calib-cell">
+                    <div class="row-between">
+                      <span class="calib-label">Click Debounce</span>
+                      <span id="val-debounce" class="mono-val">0 ms</span>
+                    </div>
+                    <input id="rng-debounce" class="lux-range" type="range" min="0" max="15" step="1" value="0" />
+                  </div>
+
+                  <div class="calib-cell">
+                    <div class="row-between">
+                      <span class="calib-label" title="Double-click slider to reset to 0°">Angle Tune</span>
+                      <span id="val-angle" class="mono-val">0&deg;</span>
+                    </div>
+                    <input id="rng-angle" class="lux-range" type="range" min="-30" max="30" step="1" value="0" title="Double-click to reset to 0°" />
+                  </div>
+
+                  <div class="calib-cell calib-toggle-cell">
+                    <div class="row-copy">
+                      <span class="calib-label">Angle Snap</span>
+                      <span class="calib-hint">Linear axis lock</span>
+                    </div>
+                    <button id="toggle-anglesnap" class="lux-switch" type="button" role="switch" aria-checked="false">
+                      <span class="lux-thumb"></span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="hairline"></div>
+
+                <div class="sleep-row">
+                  <span class="row-title">Sleep Time</span>
+                  <select id="sel-sleep-main" class="lux-select lux-select-sleep" aria-label="Wireless Sleep Time">
+                    <option value="0">Never</option>
+                    <option value="10">10 sec</option>
+                    <option value="30">30 sec</option>
+                    <option value="60" selected>1 min</option>
+                    <option value="120">2 min</option>
+                    <option value="180">3 min</option>
+                    <option value="300">5 min</option>
+                    <option value="600">10 min</option>
+                    <option value="900">15 min</option>
+                    <option value="1800">30 min</option>
+                  </select>
+                </div>
+              </section>
+
+              <!-- Card 2: Sensor & Link Controls (Left Column below Profile) -->
+              <section class="card card-controls glass" id="card-tuning">
+                <div class="ctrl-row">
+                  <div class="row-copy">
+                    <div class="row-title" id="lbl-idle-title">Continuous Idle Stream</div>
+                    <div class="row-sub" id="lbl-idle-sub">Keeps wireless link responsive when stationary</div>
+                  </div>
+                  <button id="toggle-idle" class="lux-switch is-on" type="button" role="switch" aria-checked="true">
+                    <span class="lux-thumb"></span>
+                  </button>
+                </div>
+
+                <div class="hairline"></div>
+
+                <div class="ctrl-stack">
+                  <div class="row-between">
+                    <span class="row-title">Post-Landing Smoothing</span>
+                    <span class="row-hint">Stock default: 450 ms</span>
+                  </div>
+                  <div class="seg-group seg-landing" id="landing-group" role="radiogroup" aria-label="Post-Landing Smoothing">
+                    <button type="button" class="seg-btn" data-landing="2" title="Original factory 450 ms post-lift smoothing after setting the mouse down">450 ms <small>Stock</small></button>
+                    <button type="button" class="seg-btn" data-landing="0" title="Fast 12.5 ms settle time — filters slight pad-landing jitter with almost zero delay">12.5 ms <small>Default</small></button>
+                    <button type="button" class="seg-btn is-active" data-landing="1" title="Instant 6.25 ms settle time — rawest snap the moment the mouse touches the pad">6.25 ms <small>Raw</small></button>
+                  </div>
+                </div>
+
+                <div class="hairline"></div>
+
+                <div class="ctrl-stack">
+                  <div class="row-between">
+                    <span class="row-title" id="lbl-ps-r4f">High-DPI Smoothing</span>
+                    <span id="val-ps-r4f" class="row-hint">Off (Raw)</span>
+                  </div>
+                  <div class="seg-group" id="ps-r4f-group" role="radiogroup" aria-label="High-DPI Smoothing">
+                    <button type="button" class="seg-btn" data-ps-r4f="130" title="Maximum smoothing (16-frame Ripple Control) for steady high-DPI lines">Heavy</button>
+                    <button type="button" class="seg-btn" data-ps-r4f="129" title="Intermediate 8-frame smoothing to tame jitter at very high DPIs">Medium</button>
+                    <button type="button" class="seg-btn" data-ps-r4f="128" title="Factory default light smoothing (2-frame filter at 5,050+ DPI)">Light</button>
+                    <button type="button" class="seg-btn is-active" data-ps-r4f="0" title="Zero smoothing across all DPIs up to 42,000 DPI — lowest latency (recommended)">Off <small>Raw</small></button>
+                  </div>
+                </div>
+
+                <div class="hairline"></div>
+
+                <div class="ctrl-stack">
+                  <div class="row-between">
+                    <span class="row-title" id="lbl-ps-dz">Rest Deadzone</span>
+                    <span id="val-ps-dz" class="row-hint">Clean</span>
+                  </div>
+                  <div class="seg-group" id="ps-dz-group" role="radiogroup" aria-label="Rest Deadzone">
+                    <button type="button" class="seg-btn" data-ps-dz="63" title="Strong stillness lock (~250 ms) — blocks desk vibration and high-DPI cursor tremor when still">Steady</button>
+                    <button type="button" class="seg-btn is-active" data-ps-dz="32" title="Factory 1-pixel stillness filter — stops thermal sensor jitter with zero movement lag (recommended)">Clean</button>
+                    <button type="button" class="seg-btn" data-ps-dz="0" title="Zero deadzone — reports every raw stationary sensor count immediately">Off <small>Raw</small></button>
+                  </div>
+                </div>
+
+                <div class="hairline"></div>
+
+                <div class="ctrl-row">
+                  <div class="row-copy">
+                    <div class="row-title">Disable Low-Speed Downshift</div>
+                    <div class="row-sub" id="lbl-nodownshift-sub">Consistent sensitivity during slow micro-adjustments</div>
+                  </div>
+                  <button id="toggle-nodownshift" class="lux-switch is-on" type="button" role="switch" aria-checked="true">
+                    <span class="lux-thumb"></span>
+                  </button>
+                </div>
+              </section>
+            </div>
+
+            <div class="bento-col bento-col-right">
+              <!-- Card 2B: PureSync Unified Suite (Added below Pipeline in Private; replaces Pipeline in Public) -->
+              <section class="card card-hero glass" id="card-puresync-main">
+                <div class="row-between">
+                  <div class="row-copy">
+                    <div class="title-with-tag">
+                      <span class="row-title">PureSync</span>
+                      <span id="ps-main-tag" class="micro-tag">OFF</span>
+                    </div>
+                    <div class="row-sub" id="ps-main-sub">
+                      Disabled &middot; factory tracking path active
+                    </div>
+                  </div>
+                  <button id="toggle-puresync-main" class="lux-switch" type="button" role="switch" aria-checked="false" title="Toggle PureSync ON or OFF">
+                    <span class="lux-thumb"></span>
+                  </button>
+                </div>
+
+                <div class="ps-suite-stack" id="ps-suite-stack">
+                  <div class="seg-group" id="ps-mode-group" role="radiogroup" aria-label="PureSync Mode">
+                    <button type="button" class="seg-btn" data-ps-mode="sensorlock-20k" title="Full 20,000 FPS tracking with lossless cadence flattening — lowest raw sensor latency">Raw</button>
+                    <button type="button" class="seg-btn is-active" data-ps-mode="shutter-lock" title="Synchronizes the optical sensor 1:1 with each USB poll for the cleanest, most consistent pacing (recommended)">Locked</button>
+                    <button type="button" class="seg-btn" data-ps-mode="native-8k" id="ps-mode-btn-n8k" title="Free-running sensor at your chosen Shutter Speed with zero shutter gating or cadence processing">Free</button>
+                  </div>
+
+                  <div class="hairline"></div>
+
+                  <div class="ps-sub-row">
+                    <div class="row-between">
+                      <span class="calib-label">Response</span>
+                      <span id="val-ps-qdepth" class="row-hint">Balanced</span>
+                    </div>
+                    <div class="seg-group" id="ps-qdepth-group" role="radiogroup" aria-label="Response Profile">
+                      <button type="button" class="seg-btn" data-ps-qdepth="3" title="Largest wireless buffer — absorbs busy Wi-Fi or longer-range interference without cursor skips">Steady</button>
+                      <button type="button" class="seg-btn is-active" data-ps-qdepth="2" title="Balanced wireless buffer that absorbs minor noise cleanly with minimal delay (recommended)">Balanced</button>
+                      <button type="button" class="seg-btn" data-ps-qdepth="1" title="Zero-queue delivery for absolute lowest click and motion latency on clean, close-range setups">Instant</button>
+                    </div>
+                  </div>
+
+                  <div class="hairline"></div>
+
+                  <div class="ps-sub-row">
+                    <div class="row-between">
+                      <span class="calib-label">Timing</span>
+                      <span id="val-ps-timing" class="row-hint">Optimal</span>
+                    </div>
+                    <div class="seg-group" id="ps-timing-group" role="radiogroup" aria-label="Timing Preset">
+                      <button type="button" class="seg-btn" data-ps-timing="safe" title="Wide-margin receiver pre-arm &amp; shutter lead for any USB port">Safe</button>
+                      <button type="button" class="seg-btn is-active" data-ps-timing="optimal" title="Balanced low-latency receiver pre-arm &amp; shutter lead (recommended)">Optimal</button>
+                      <button type="button" class="seg-btn" data-ps-timing="turbo" title="Tightest receiver pre-arm &amp; shutter lead for lowest latency">Turbo</button>
+                    </div>
+                  </div>
+
+                  <div class="hairline"></div>
+
+                  <div class="ps-sub-row">
+                    <div class="row-between">
+                      <span class="calib-label" id="lbl-ps-gain">Wireless Sync Recovery</span>
+                      <span id="val-ps-gain" class="row-hint">Balanced</span>
+                    </div>
+                    <div class="seg-group" id="ps-gain-group" role="radiogroup" aria-label="Wireless Sync Recovery">
+                      <button type="button" class="seg-btn" data-ps-gain="2" title="Smoothest, ultra-gentle sync adjustments for minimal jitter">Smooth</button>
+                      <button type="button" class="seg-btn is-active" data-ps-gain="0" title="Balanced wireless sync recovery and steadiness (recommended)">Balanced</button>
+                      <button type="button" class="seg-btn" data-ps-gain="1" title="Fastest wireless sync recovery after wake or RF interference">Fast</button>
+                    </div>
+                  </div>
+
+                  <div class="hairline"></div>
+
+                  <div class="ps-sub-row" id="ps-bdiv-row">
+                    <div class="row-between">
+                      <span class="calib-label" id="lbl-ps-bdiv">Shutter Speed</span>
+                      <span id="val-ps-bdiv" class="row-hint">Standard</span>
+                    </div>
+                    <div class="seg-group seg-ps-bdiv" id="ps-bdiv-group" role="radiogroup" aria-label="Shutter Speed">
+                      <button type="button" class="seg-btn is-active" data-ps-bdiv="2" title="Standard 10,526 FPS optical scan rate (locked automatically for 1:1 tracking in Locked mode)">Standard</button>
+                      <button type="button" class="seg-btn" data-ps-bdiv="1" title="Maximum 20,000 FPS optical scan rate for lowest sensor capture latency">Fast</button>
+                    </div>
+                  </div>
+
+                  <div class="hairline"></div>
+
+                  <div class="ctrl-row compact ps-msync-row">
+                    <div class="row-copy">
+                      <span class="calib-label" id="lbl-ps-msync">Hardware MotionSync</span>
+                    </div>
+                    <div class="spi-actions">
+                      <span id="val-ps-msync" class="row-hint">Off</span>
+                      <button id="toggle-ps-msync" class="lux-switch" type="button" role="switch" aria-checked="false" title="Toggle hardware MotionSync on the optical sensor">
+                        <span class="lux-thumb"></span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Card 4: Dual-Bank Firmware Flasher (Right Column below PureSync) -->
+              <section class="card card-fw glass" id="card-fw">
+                <div class="row-between fw-head">
+                  <span class="row-title">Firmware Flasher</span>
+                  <div class="fw-guard-pills">
+                    <span id="rx-guard-pill" class="usb-pill" title="8K Receiver firmware v0.0.15.0 check">Connect 8K RX</span>
+                    <span id="usb-guard-pill" class="usb-pill">Connect USB-C</span>
+                  </div>
+                </div>
+
+                <div id="fw-actions" class="fw-btn-grid">
+                  <button id="btn-flash-puresync" class="lux-btn lux-btn-gold" type="button">
+                    <span class="btn-main">Flash PureSync Mouse</span>
+                    <span class="btn-sub">0.0.15.0-PureSync</span>
+                  </button>
+                  <button id="btn-flash-stock" class="lux-btn lux-btn-ghost" type="button">
+                    <span class="btn-main">Restore Stock Mouse</span>
+                    <span class="btn-sub">Official v0.0.15.0</span>
+                  </button>
+                  <button id="btn-flash-rx-puresync" class="lux-btn lux-btn-gold" type="button">
+                    <span class="btn-main">Flash PureSync Receiver</span>
+                    <span class="btn-sub">0.0.15.0-PureSync RX</span>
+                  </button>
+                  <button id="btn-flash-rx-stock" class="lux-btn lux-btn-ghost" type="button">
+                    <span class="btn-main">Restore Stock Receiver</span>
+                    <span class="btn-sub">Official RX v0.0.15.0</span>
+                  </button>
+                </div>
+
+                <div id="fw-progress-wrap" class="fw-progress-wrap hidden">
+                  <div class="fw-prog-top">
+                    <span id="fw-prog-label">Preparing flash...</span>
+                    <span id="fw-prog-pct">0%</span>
+                  </div>
+                  <div class="fw-prog-track">
+                    <div id="fw-prog-bar" class="fw-prog-bar"></div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Card 5: GitHub Repo & Update Checker (Bottom-Right) -->
+              <section class="card card-updates glass" id="card-updates">
+                <div class="updates-top">
+                  <button
+                    id="btn-open-github"
+                    class="gh-repo-field"
+                    type="button"
+                    title="Open WLMouse Beast X V2 PureSync repository on GitHub"
+                  >
+                    <svg class="gh-icon" width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+                    </svg>
+                    <span class="gh-repo-label">shaiuxx/WLMouse-Beast-X-V2-PureSync</span>
+                    <span class="gh-ext" aria-hidden="true">&#8599;</span>
+                  </button>
+                  <button
+                    id="btn-check-update"
+                    class="update-check-btn"
+                    type="button"
+                    title="Check GitHub Releases for a newer version of PureSync"
+                  >
+                    Check Update
+                  </button>
+                </div>
+                <div class="updates-bottom">
+                  <label class="lux-check" for="chk-auto-update" title="Automatically check GitHub Releases for updates when PureSync launches">
+                    <input id="chk-auto-update" type="checkbox" checked />
+                    <span class="lux-check-box" aria-hidden="true"></span>
+                    <span class="lux-check-label">Auto-check updates</span>
+                  </label>
+                  <button
+                    id="update-status-pill"
+                    class="update-status"
+                    type="button"
+                    title="Current PureSync version"
+                  >
+                    v1.0.0
+                  </button>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <!-- Whisper Footer -->
+          <footer class="footer-bar">
+            <span id="status-line" class="status-line">Ready</span>
+            <div class="footer-right">
+              <button id="btn-resync" class="text-link" type="button" title="Re-read hardware state">Sync</button>
+            </div>
+          </footer>
+        </section>
+      </main>
+
+      <!-- 3-Second Guarded Firmware Flash Confirmation Modal -->
+      <div id="flash-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-card glass lg-floating">
+          <div class="modal-kicker">FIRMWARE FLASHER</div>
+          <div id="modal-title" class="modal-title">Confirm Firmware Update</div>
+          <div id="modal-target" class="modal-target">0.0.15.0-PureSync</div>
+          <div id="modal-rx-status" class="modal-rx-status">Checking 8K Receiver firmware...</div>
+          <p id="modal-desc" class="modal-desc">
+            Close any open WLMouse Hub or Web Hub tabs first, keep your Beast X V2 connected directly via USB-C, and do not unplug until verification and reboot complete.
+          </p>
+          <div class="modal-actions">
+            <button id="btn-fw-cancel" class="modal-btn modal-btn-cancel" type="button">Cancel</button>
+            <button id="btn-fw-proceed" class="modal-btn modal-btn-confirm" type="button" disabled>
+              Wait 3s...
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/app.js"></script>
+  </body>
+</html>
