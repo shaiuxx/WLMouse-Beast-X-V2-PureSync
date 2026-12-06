@@ -171,7 +171,7 @@ const state = {
   noSkip: false,
   autoConnect: false,
   autoCheckUpdates: true,
-  appVersion: "1.0.0",
+  appVersion: "1.0.1",
   repoUrl: "https://github.com/shaiuxx/WLMouse-Beast-X-V2-PureSync",
   releasesUrl: "https://github.com/shaiuxx/WLMouse-Beast-X-V2-PureSync/releases",
   updateChecking: false,
