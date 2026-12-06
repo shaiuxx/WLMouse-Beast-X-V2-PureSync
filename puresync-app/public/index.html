@@ -99,7 +99,7 @@
                   <div class="dpi-stepper">
                     <button id="dpi-dec" class="step-btn" type="button" title="-50 DPI">−</button>
                     <div class="dpi-input-wrap">
-                      <input id="dpi-input" class="dpi-input" type="number" min="50" max="42000" step="50" value="3200" />
+                      <input id="dpi-input" class="dpi-input" type="number" min="50" max="42000" step="1" value="3200" />
                       <span class="dpi-unit">DPI</span>
                     </div>
                     <button id="dpi-inc" class="step-btn" type="button" title="+50 DPI">+</button>
@@ -131,7 +131,7 @@
                       <span class="calib-label">Lift-Off Distance</span>
                       <span id="val-lod" class="mono-val">1.2 mm</span>
                     </div>
-                    <input id="rng-lod" class="lux-range" type="range" min="0.7" max="2.0" step="0.1" value="1.2" />
+                    <input id="rng-lod" class="lux-range" type="range" min="0" max="11" step="1" value="5" />
                   </div>
 
                   <div class="calib-cell">
@@ -421,7 +421,7 @@
                     type="button"
                     title="Current PureSync version"
                   >
-                    v1.0.1
+                    v1.0.2
                   </button>
                 </div>
               </section>

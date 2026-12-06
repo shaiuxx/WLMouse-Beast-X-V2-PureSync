@@ -62,7 +62,21 @@ export function detectResponseHeaderOffset(resp, expectedCmd = undefined, expect
  */
 export function isAckMatchingRequest(req, resp) {
   if (!req || !resp || resp.length < 8) return false;
-  return detectResponseHeaderOffset(resp, req[5], req[4]) !== -1;
+  const off = detectResponseHeaderOffset(resp, req[5], req[4]);
+  if (off === -1) return false;
+  // Consecutive PAW3955HS read/write calls share Cat=0xFE and Op=0x81/0x01.
+  // Firmware echoes [bank, reg, count/val] at resp[off+6..off+8], so verify
+  // them to prevent matching a stale Feature Report from the previous call.
+  if (
+    req[4] === CmdCategory.SensorLock &&
+    (req[5] === SensorLockOp.ReadPawReg || req[5] === SensorLockOp.WritePawReg)
+  ) {
+    if (resp.length < off + 10) return false;
+    if (resp[off + 6] !== req[6] || resp[off + 7] !== req[7] || resp[off + 8] !== req[8]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**

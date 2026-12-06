@@ -116,14 +116,14 @@ Every multi-step control in PureSync follows one consistent rule from **left to 
   - **`Steady`** — stronger rest lock that ignores desk, fan, or speaker vibrations while stationary.
 
 - **Disable Low-Speed Downshift** (`On` / `Off`)  
-  Prevents the sensor from silently stepping down effective sensitivity during very slow micro-adjustments (especially noticeable at high DPI) and unlocks native sensitivity up to **`42,000 DPI`** (vs stock `30,000 DPI`).
+  Prevents the sensor from silently stepping down effective sensitivity above `20,221 DPI` during very slow micro-adjustments (`< 1 mm/s`), keeping full native sensitivity up to **`42,000 DPI`** at all movement speeds.
 
 ### 4. Onboard Mouse Settings *(Top-Left — Saved to Mouse Flash)*
 
 - **Profiles (`Profile 1` / `2` / `3`):** Switch onboard mouse profiles instantly and give each one a custom label via **Rename** (or double-click any profile button).
-- **Sensitivity & DPI Stages (`1–6` stages):** Adjust active DPI from `50–30,000 DPI` in `50 DPI` steps (or up to **`42,000 DPI`** when **Disable Low-Speed Downshift** is enabled on PureSync firmware), add or remove stages (`1` to `6`), and click any stage pill to switch live.
+- **Sensitivity & DPI Stages (`1–6` stages):** Adjust active DPI from `50–42,000 DPI` natively in onboard mouse memory (`±50 DPI` buttons or exact `1-DPI` direct entry), add or remove stages (`1` to `6`), and click any stage pill to switch live.
 - **Polling Rate (`1000` / `2000` / `4000` / `8000 Hz`):** Higher rates shorten interval delay, while `8000 Hz` uses more CPU and is more sensitive to wireless interference and USB port quality. If a specific game stutters at `8K`, `4000 Hz` is the next best option.
-- **Lift-Off Distance (`0.7 – 2.0 mm` in `0.1 mm` steps):** Fine-tune how high the mouse continues tracking off your mousepad.
+- **Lift-Off Distance (`0.7 – 1.7 mm` in `0.1 mm` steps + `2.0 mm`):** Fine-tune how high the mouse continues tracking off your mousepad.
 - **Click Debounce (`0 – 15 ms`):** `0 ms` gives the lowest click latency; raise to `1–2 ms` only if a switch double-clicks.
 - **Angle Tune (`-30°` to `+30°`) & Angle Snap (`Off` / `On`):** Rotate sensor orientation to match your natural wrist arc *(double-click the slider to reset to `0°`)*, or toggle straight-line snapping *(keep **`Off`** for raw aim)*.
 - **Sleep Time (`Never`, `10 sec` – `30 min`):** Controls how long the mouse stays awake before entering wireless sleep.
@@ -194,7 +194,7 @@ No software preset can outrun bad USB or wireless physics — these four habits 
 | Cursor twitches when lifting/landing on a textured pad | Switch **Post-Landing Smoothing** from `6.25 ms` → `12.5 ms` |
 | Cursor jitters slightly while your hand is off the mouse | Change **Rest Deadzone** → `Clean` or `Steady` (absorbs desk/speaker vibrations) |
 | Micro-noise at very high DPI (`> 8000 DPI`) | Change **High-DPI Smoothing** from `Off Raw` → `Light` or `Medium` |
-| Can't enter more than `30,000 DPI` | Flash PureSync Mouse firmware and turn **Disable Low-Speed Downshift** **`ON`** to unlock up to `42,000 DPI` |
+| High DPI (`> 20,221`) feels slower during tiny micro-movements | Turn **Disable Low-Speed Downshift** **`ON`** on PureSync firmware to lock full native DPI at all speeds |
 | Mouse won't connect after unplugging USB-C | Wake the mouse with a click/swipe, wait 2 seconds, and click **Connect** |
 
 ---

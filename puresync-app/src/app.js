@@ -16,8 +16,29 @@ const ALLOWED_VID = 0x36a7;
 const PID_WIRELESS_8K = 0xa856;
 const PID_WIRELESS_BL = 0xb856;
 const PID_WIRED_USBC = 0xa857;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PID_WIRED_BL = 0xb857;
+const MAX_NATIVE_DPI = 42000;
+const MAX_STORED_DPI = 50000;
+const clampStageDpi = (v, max = MAX_NATIVE_DPI) =>
+  Math.max(50, Math.min(max, Math.round(Number(v) || 800)));
+// Beast X V2 v0.0.15.0 supports 11 fine LOD gears (0.7..1.7 mm via multiGear=11) + 2.0 mm (via multiGear=3).
+const LOD_STEPS = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 2.0];
+function lodMmToIndex(mm) {
+  const n = Number(mm);
+  if (!Number.isFinite(n)) return 5;
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < LOD_STEPS.length; i++) {
+    const d = Math.abs(LOD_STEPS[i] - n);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+const lodIndexToMm = (idx) => LOD_STEPS[Math.max(0, Math.min(LOD_STEPS.length - 1, Math.round(Number(idx) || 0)))];
+const lodMultiGearForMm = (mm) => (Number(mm) >= 1.95 ? 3 : 11);
 
 const STORAGE_KEY = "puresync.prefs.v3";
 const REQUIRED_RECEIVER_FW = "0.0.15.0";
@@ -171,7 +192,7 @@ const state = {
   noSkip: false,
   autoConnect: false,
   autoCheckUpdates: true,
-  appVersion: "1.0.1",
+  appVersion: "1.0.2",
   repoUrl: "https://github.com/shaiuxx/WLMouse-Beast-X-V2-PureSync",
   releasesUrl: "https://github.com/shaiuxx/WLMouse-Beast-X-V2-PureSync/releases",
   updateChecking: false,
@@ -845,10 +866,7 @@ async function _doConnectAndSync({ promptIfEmpty = true, applyAuto = false } = {
         setTimeout(() => refreshHardwareSnapshot({ applyAuto: false, keepDesiredPipeline: true }), 120);
       } else if (ev.type === "dpi") {
         if (ev.stage >= 1 && ev.stage <= 6) state.activeStage = ev.stage;
-        const g = state.overclockDpiGuard;
-        const keepOverclock =
-          g && Date.now() < g.until && state.activeStage === g.stage && g.dpi > 30000 && ev.x === 30000;
-        if (!keepOverclock && ev.x > 0 && state.stages[state.activeStage - 1]) {
+        if (ev.x > 0 && state.stages[state.activeStage - 1]) {
           state.stages[state.activeStage - 1] = { x: ev.x, y: ev.y || ev.x };
         }
         renderPerfCard();
@@ -856,7 +874,7 @@ async function _doConnectAndSync({ promptIfEmpty = true, applyAuto = false } = {
         state.pollingHz = ev.hz;
         renderPerfCard();
       } else if (ev.type === "lod" && ev.mm) {
-        state.lodMm = ev.mm;
+        state.lodMm = lodIndexToMm(lodMmToIndex(ev.mm));
         renderPerfCard();
       } else if (ev.type === "debounce" && typeof ev.ms === "number") {
         state.debounceMs = ev.ms;
@@ -952,7 +970,7 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
 
   // Read normal-mode calibration controls (LOD slider, Click Debounce, Angle Tune, Angle Snap, Sleep Time)
   const lod = await tr.getLod(state.profileId).catch(() => null);
-  if (lod?.mm) state.lodMm = Math.max(0.7, Math.min(2.0, Number(lod.mm)));
+  if (lod?.mm) state.lodMm = lodIndexToMm(lodMmToIndex(lod.mm));
   const deb = await tr.getDebounce(state.profileId).catch(() => null);
   if (typeof deb === "number") state.debounceMs = deb;
   const ang = await tr.getAngleTune(state.profileId).catch(() => null);
@@ -1053,13 +1071,6 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
       if (dpi4 && dpi4.length >= 4) {
         state.rawDpiX = (dpi4[0] | (dpi4[1] << 8)) + 1;
         state.rawDpiY = (dpi4[2] | (dpi4[3] << 8)) + 1;
-        if (
-          state.rawDpiX > 30000 &&
-          state.stages[state.activeStage - 1] &&
-          state.stages[state.activeStage - 1].x === 30000
-        ) {
-          state.stages[state.activeStage - 1] = { x: state.rawDpiX, y: state.rawDpiY };
-        }
       }
     }
     savePrefs();
@@ -1327,9 +1338,8 @@ function renderPerfCard() {
 
   const curStage = state.stages[state.activeStage - 1] || { x: 3200, y: 3200 };
   const activeDpi = curStage.x || 3200;
-  const maxAllowedDpi = state.slkSupported && state.noDownshift ? 42000 : 30000;
   if ($("#dpi-input")) {
-    $("#dpi-input").max = String(maxAllowedDpi);
+    $("#dpi-input").max = String(MAX_NATIVE_DPI);
     if (document.activeElement !== $("#dpi-input")) {
       $("#dpi-input").value = String(activeDpi);
     }
@@ -1353,20 +1363,8 @@ function renderPerfCard() {
       state.activeStage = i + 1;
       const stageDpi = state.stages[i]?.x || 800;
       renderPerfCard();
-      if (state.slkSupported && stageDpi > 30000) {
-        state.overclockDpiGuard = { stage: state.activeStage, dpi: stageDpi, until: Date.now() + 1200 };
-      }
       await state.transport.setActiveDpi(state.profileId, state.activeStage);
-      if (state.slkSupported && stageDpi > 30000) {
-        await sleep(25);
-        const ix = Math.max(0, Math.min(41999, stageDpi - 1));
-        await state.transport.writePawReg(0x00, 0x48, ix & 0xff);
-        await state.transport.writePawReg(0x00, 0x49, (ix >> 8) & 0xff);
-        await state.transport.writePawReg(0x00, 0x4a, ix & 0xff);
-        await state.transport.writePawReg(0x00, 0x4b, (ix >> 8) & 0xff);
-        await state.transport.writePawReg(0x00, 0x47, 0x01);
-      }
-      setStatus(`Switched to Stage ${state.activeStage} (${stageDpi} DPI)`);
+      setStatus(`Switched to Stage ${state.activeStage} (${stageDpi.toLocaleString()} DPI)`);
     });
     strip.appendChild(btn);
   }
@@ -1375,8 +1373,8 @@ function renderPerfCard() {
     btn.classList.toggle("is-active", Number(btn.dataset.hz) === state.pollingHz);
   }
 
-  // Normal-mode Calibration Controls (LOD 0.7..2.0mm, Debounce 0..15ms, Angle Tune -30..+30°, Angle Snap)
-  if ($("#rng-lod")) $("#rng-lod").value = state.lodMm.toFixed(1);
+  // Normal-mode Calibration Controls (LOD 0.7..1.7 + 2.0mm, Debounce 0..15ms, Angle Tune -30..+30°, Angle Snap)
+  if ($("#rng-lod")) $("#rng-lod").value = String(lodMmToIndex(state.lodMm));
   if ($("#val-lod")) $("#val-lod").textContent = `${state.lodMm.toFixed(1)} mm`;
   if ($("#rng-debounce")) $("#rng-debounce").value = String(state.debounceMs);
   if ($("#val-debounce")) $("#val-debounce").textContent = `${state.debounceMs} ms`;
@@ -1851,39 +1849,22 @@ async function executeConfirmedFlash() {
 async function commitActiveDpiValue(rawVal) {
   const tr = state.transport;
   if (!tr || !state.connected) return;
-  const maxDpi = state.slkSupported && state.noDownshift ? 42000 : 30000;
-  const clamped = Math.max(50, Math.min(maxDpi, Math.round(Number(rawVal) || 800)));
-  const nvsDpi = Math.min(30000, Math.max(50, Math.round(clamped / 50) * 50));
+  // PAW3955HS + Beast X V2 v0.0.15.0 natively support 50..42,000 DPI in 1-DPI steps via Cat 1 Cmd 1.
+  const clamped = clampStageDpi(rawVal, MAX_NATIVE_DPI);
 
   state.stages[state.activeStage - 1] = { x: clamped, y: clamped };
-  if (state.slkSupported && (clamped !== nvsDpi || clamped > 30000)) {
-    state.overclockDpiGuard = { stage: state.activeStage, dpi: clamped, until: Date.now() + 1500 };
-  } else {
-    state.overclockDpiGuard = null;
-  }
   renderPerfCard();
 
   await tr.setDpiStages(
     state.profileId,
     state.dpiCount,
     state.stages.map((s) => ({
-      x: Math.min(30000, Math.max(50, Math.round(s.x / 50) * 50)),
-      y: Math.min(30000, Math.max(50, Math.round(s.y / 50) * 50)),
+      x: clampStageDpi(s?.x, MAX_STORED_DPI),
+      y: clampStageDpi(s?.y ?? s?.x, MAX_STORED_DPI),
     }))
   );
   await tr.setActiveDpi(state.profileId, state.activeStage);
 
-  // If >30,000 DPI (up to 42,000 native) or non-50 step on PureSync firmware, wait for stock NVS apply
-  // then latch exact 1-DPI PAW3955HS registers directly so firmware doesn't overwrite it back to 30,000!
-  if (state.slkSupported && (clamped !== nvsDpi || clamped > 30000)) {
-    await sleep(25);
-    const ix = Math.max(0, Math.min(41999, clamped - 1));
-    await tr.writePawReg(0x00, 0x48, ix & 0xff);
-    await tr.writePawReg(0x00, 0x49, (ix >> 8) & 0xff);
-    await tr.writePawReg(0x00, 0x4a, ix & 0xff);
-    await tr.writePawReg(0x00, 0x4b, (ix >> 8) & 0xff);
-    await tr.writePawReg(0x00, 0x47, 0x01);
-  }
   state.rawDpiX = clamped;
   state.rawDpiY = clamped;
   renderPerfCard();
@@ -1926,8 +1907,8 @@ function bindEvents() {
       state.profileId,
       state.dpiCount,
       state.stages.map((s) => ({
-        x: Math.min(30000, Math.max(50, Math.round((s?.x || 800) / 50) * 50)),
-        y: Math.min(30000, Math.max(50, Math.round((s?.y || s?.x || 800) / 50) * 50)),
+        x: clampStageDpi(s?.x, MAX_STORED_DPI),
+        y: clampStageDpi(s?.y ?? s?.x, MAX_STORED_DPI),
       }))
     );
     await tr.setActiveDpi(state.profileId, state.activeStage);
@@ -1946,6 +1927,146 @@ function bindEvents() {
       setStatus(`Polling rate set to ${hz} Hz`);
     });
   }
+
+  // Onboard Calibration & Profile Controls (LOD, Debounce, Angle Tune, Angle Snap, Sleep Time, Profiles)
+  $("#rng-lod")?.addEventListener("input", (e) => {
+    state.lodMm = lodIndexToMm(e.target.value);
+    if ($("#val-lod")) $("#val-lod").textContent = `${state.lodMm.toFixed(1)} mm`;
+  });
+  $("#rng-lod")?.addEventListener("change", async () => {
+    if (!state.transport) return;
+    await state.transport.setLod(state.profileId, state.lodMm, lodMultiGearForMm(state.lodMm));
+    setStatus(`Lift-off distance: ${state.lodMm.toFixed(1)} mm`);
+  });
+
+  $("#rng-debounce")?.addEventListener("input", (e) => {
+    state.debounceMs = Number(e.target.value);
+    if ($("#val-debounce")) $("#val-debounce").textContent = `${state.debounceMs} ms`;
+  });
+  $("#rng-debounce")?.addEventListener("change", async () => {
+    if (!state.transport) return;
+    await state.transport.setDebounce(state.profileId, state.debounceMs);
+    setStatus(`Click debounce: ${state.debounceMs} ms`);
+  });
+
+  $("#rng-angle")?.addEventListener("input", (e) => {
+    state.angleTuneDeg = Number(e.target.value);
+    if ($("#val-angle")) {
+      $("#val-angle").textContent = `${state.angleTuneDeg > 0 ? "+" : ""}${state.angleTuneDeg}°`;
+    }
+  });
+  $("#rng-angle")?.addEventListener("change", async () => {
+    if (!state.transport) return;
+    await state.transport.setAngleTune(state.profileId, state.angleTuneDeg);
+    setStatus(`Angle tune: ${state.angleTuneDeg > 0 ? "+" : ""}${state.angleTuneDeg}°`);
+  });
+  $("#rng-angle")?.addEventListener("dblclick", async () => {
+    if (!state.transport) return;
+    state.angleTuneDeg = 0;
+    renderPerfCard();
+    await state.transport.setAngleTune(state.profileId, 0);
+    setStatus("Angle tune reset to 0°");
+  });
+
+  $("#toggle-anglesnap")?.addEventListener("click", async () => {
+    if (!state.transport) return;
+    state.angleSnap = !state.angleSnap;
+    renderPerfCard();
+    await state.transport.setSensorFlag("AngleSnap", state.profileId, state.angleSnap);
+    setStatus(`Angle snap: ${state.angleSnap ? "ON" : "OFF"}`);
+  });
+
+  $("#sel-sleep-main")?.addEventListener("change", async (e) => {
+    if (!state.transport) return;
+    const sec = Math.max(0, Math.round(Number(e.target.value) || 0));
+    state.sleepSec = sec;
+    renderPerfCard();
+    const wireSec = sec === 0 ? 65535 : sec;
+    await state.transport.setSleepTime(state.profileId, wireSec);
+    setStatus(`Sleep time: ${formatSleepLabel(sec)}`);
+  });
+
+  const openInlineProfileRename = (targetProf = state.profileId) => {
+    if (!state.transport || !state.connected || state.flashing) return;
+    const p = Math.max(1, Math.min(3, Number(targetProf) || state.profileId));
+    state.renamingProfileId = p;
+    const inp = $("#prof-rename-input");
+    const bar = $("#prof-rename-bar");
+    const grp = $("#main-prof-group");
+    if (!inp || !bar || !grp) return;
+    const existing = state.profileNames[p - 1] || "";
+    inp.value = existing;
+    inp.placeholder = `Profile ${p} name`;
+    grp.classList.add("hidden");
+    bar.classList.remove("hidden");
+    inp.focus();
+    inp.select();
+  };
+
+  const closeInlineProfileRename = () => {
+    state.renamingProfileId = 0;
+    $("#prof-rename-bar")?.classList.add("hidden");
+    $("#main-prof-group")?.classList.remove("hidden");
+  };
+
+  const commitProfileRename = async (targetProf, rawText) => {
+    if (!state.transport || !state.connected || state.flashing) return;
+    const p = Math.max(1, Math.min(3, Number(targetProf) || state.profileId));
+    const trimmed = String(rawText ?? "").trim().slice(0, 16);
+    const wireName = trimmed || `Profile ${p}`;
+    await state.transport.setProfileName(p, wireName);
+    const readBack = await state.transport.getProfileName(p).catch(() => wireName);
+    state.profileNames[p - 1] = readBack || wireName;
+    closeInlineProfileRename();
+    renderPerfCard();
+    setStatus(`Renamed Profile ${p} to "${state.profileNames[p - 1]}"`);
+  };
+
+  const switchProfileTo = async (nextProf) => {
+    if (!state.transport || !state.connected || state.flashing) return;
+    closeInlineProfileRename();
+    const clamped = Math.max(1, Math.min(3, Number(nextProf) || 1));
+    if (clamped === state.profileId) return;
+    state.profileId = clamped;
+    renderPerfCard();
+    const pName = state.profileNames[clamped - 1];
+    setStatus(`Switching to Profile ${clamped}${pName ? ` (${pName})` : ""}...`);
+    await state.transport.setProfileId(clamped);
+    await refreshHardwareSnapshot({ applyAuto: false, keepDesiredPipeline: true });
+    if (!state.slkSupported || !state.desiredMasterOn) {
+      setStatus(`Active profile: Profile ${clamped}${pName ? ` (${pName})` : ""}`);
+    }
+  };
+
+  for (const b of $$("#main-prof-group .seg-btn")) {
+    b.addEventListener("click", () => switchProfileTo(b.dataset.prof));
+    b.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      openInlineProfileRename(b.dataset.prof);
+    });
+    b.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      openInlineProfileRename(b.dataset.prof);
+    });
+  }
+
+  $("#btn-prof-rename")?.addEventListener("click", () => {
+    if (state.renamingProfileId > 0) closeInlineProfileRename();
+    else openInlineProfileRename(state.profileId);
+  });
+  $("#btn-prof-cancel")?.addEventListener("click", closeInlineProfileRename);
+  $("#btn-prof-save")?.addEventListener("click", () => {
+    commitProfileRename(state.renamingProfileId || state.profileId, $("#prof-rename-input")?.value);
+  });
+  $("#prof-rename-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitProfileRename(state.renamingProfileId || state.profileId, e.target.value);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeInlineProfileRename();
+    }
+  });
 
   // Shared Master PureSync Controls
   const handleMasterToggle = () => {
@@ -2107,7 +2228,14 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       state.landingMode = Number(btn.dataset.landing);
       const names = ["12.5 ms (Default)", "6.25 ms (Raw)", "450 ms (Stock)"];
-      applyPipelineConfig(`Post-landing smoothing: ${names[state.landingMode]}`);
+      const msg = `Post-landing smoothing: ${names[state.landingMode]}`;
+      if (state.masterOn) {
+        applyPipelineConfig(msg);
+      } else {
+        savePrefs();
+        renderAll();
+        setStatus(`${msg} · toggle PureSync ON to engage`);
+      }
     });
   }
 
@@ -2149,10 +2277,9 @@ function bindEvents() {
 
   $("#toggle-nodownshift")?.addEventListener("click", async () => {
     state.noDownshift = !state.noDownshift;
+    const msg = state.noDownshift ? "Low-speed downshift disabled" : "Stock downshift restored";
     if (state.masterOn) {
-      await applyPipelineConfig(
-        state.noDownshift ? "Low-speed downshift disabled" : "Stock downshift restored"
-      );
+      await applyPipelineConfig(msg);
     } else if (state.transport && state.slkSupported) {
       await state.transport._applyRawPawTweaks({
         wantMsync: state.reg0d48 === 0xfd,
@@ -2161,7 +2288,11 @@ function bindEvents() {
       });
       savePrefs();
       renderAll();
-      setStatus(state.noDownshift ? "Low-speed downshift disabled" : "Stock downshift restored");
+      setStatus(msg);
+    } else {
+      savePrefs();
+      renderAll();
+      setStatus(msg);
     }
   });
 

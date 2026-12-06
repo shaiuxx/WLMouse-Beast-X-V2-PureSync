@@ -268,10 +268,12 @@ export class WLMouseHidTransport {
           }
 
           // Check magic with command match ignoring category byte on quirks (e.g. legacy firmware cmds)
-          const off = codec.detectResponseHeaderOffset(lastResp, req[5]);
-          if (off !== -1 && (req[4] === 0 || lastResp[off + 4] === req[4])) {
-            this.queue.recordTrace({ dir: "RX", channel: ch, bytes: lastResp, note: `${label} (try ${attempt + 1})` });
-            return lastResp;
+          if (req[4] !== CmdCategory.SensorLock) {
+            const off = codec.detectResponseHeaderOffset(lastResp, req[5]);
+            if (off !== -1 && (req[4] === 0 || lastResp[off + 4] === req[4])) {
+              this.queue.recordTrace({ dir: "RX", channel: ch, bytes: lastResp, note: `${label} (try ${attempt + 1})` });
+              return lastResp;
+            }
           }
 
           // If MCU reported an error code > 0xA1 (device busy/rejected), re-issue SET once after short pause;
@@ -562,7 +564,7 @@ export class WLMouseHidTransport {
   async applySensorLockMode({
     opticalLock = false,
     syncMode = "shutter-lock", // "puresync-raw" | "sensorlock-20k" | "puresync-msync" | "native-8k" | "native-8k-msync" | "shutter-lock"
-    isSlk63 = undefined,
+    nativeSync = undefined,
     leadUs = null,
     usofSync = true,
     periodUs = 125,
@@ -600,8 +602,7 @@ export class WLMouseHidTransport {
     }
     const fwLbl = this._cachedSlkFwLabel;
     const isPureSyncFw = /PureSync/i.test(String(fwLbl || ""));
-    const useNativeSlk63 =
-      isSlk63 !== undefined ? Boolean(isSlk63) : /SLK6\.[3-9]|PureSync/i.test(String(fwLbl || ""));
+    const useNativeSync = nativeSync !== undefined ? Boolean(nativeSync) : isPureSyncFw;
 
     // PureSync FW (`op_cfg` in Flash Cave) atomically programs all PAW3955HS registers & hooks in
     // 1 single command (< 0.6 ms) without closing `0x07:0x40=0x41` across multi-packet wireless round-trips!
@@ -690,8 +691,8 @@ export class WLMouseHidTransport {
           usofSync: Boolean(usofSync),
           periodUs,
           leadUs: chosenLead,
-          trigMode: useNativeSlk63 ? (wantMsync ? 4 : 3) : 0,
-          trigBank: useNativeSlk63 ? 0x00 : wantMsync ? 0x54 : 0x53,
+          trigMode: useNativeSync ? (wantMsync ? 4 : 3) : 0,
+          trigBank: useNativeSync ? 0x00 : wantMsync ? 0x54 : 0x53,
           trigReg: 0x00,
           trigValA: 0x00,
           trigValB: 0x00,
