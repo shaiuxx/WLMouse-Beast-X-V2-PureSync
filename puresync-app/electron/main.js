@@ -23,7 +23,7 @@ const SRC_ROOT = path.join(APP_ROOT, "src");
 const ALLOWED_WLMOUSE_VID = 0x36a7;
 
 const COMPACT_WIDTH = 886;
-const BASE_WIN_HEIGHT = 792;
+const BASE_WIN_HEIGHT = 876;
 const MIN_WIN_HEIGHT = 540;
 
 const MIME_TYPES = {
@@ -39,22 +39,22 @@ const MIME_TYPES = {
   ".hex": "text/plain; charset=utf-8",
 };
 
-function parseSemverParts(v) {
-  const cleaned = String(v || "")
-    .trim()
-    .replace(/^v/i, "")
-    .split("-")[0];
-  const parts = cleaned.split(".").map((n) => parseInt(n, 10));
-  return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+function parseSemverInfo(v) {
+  const raw = String(v || "").trim().replace(/^v/i, "");
+  const [core, pre = ""] = raw.split("-", 2);
+  const parts = core.split(".").map((n) => parseInt(n, 10));
+  return { nums: [parts[0] || 0, parts[1] || 0, parts[2] || 0], pre };
 }
 
 function compareSemver(a, b) {
-  const pa = parseSemverParts(a);
-  const pb = parseSemverParts(b);
+  const pa = parseSemverInfo(a);
+  const pb = parseSemverInfo(b);
   for (let i = 0; i < 3; i++) {
-    if (pa[i] !== pb[i]) return pa[i] - pb[i];
+    if (pa.nums[i] !== pb.nums[i]) return pa.nums[i] - pb.nums[i];
   }
-  return 0;
+  if (!pa.pre && pb.pre) return 1;
+  if (pa.pre && !pb.pre) return -1;
+  return pa.pre.localeCompare(pb.pre, undefined, { numeric: true });
 }
 
 function fetchGithubJson(url, userAgent, timeoutMs = 6500) {

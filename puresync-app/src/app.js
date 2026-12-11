@@ -102,7 +102,17 @@ const TIMING_PRESETS = {
   turbo: { label: "Turbo", targetUs: 42, cc0Us: 74, leadUs: 52 },
 };
 
+const TIN_MARGIN_US = { 0: 16, 1: 12, 2: 22, 3: 10 };
+const TIN_MARGIN_LABELS = { 0: "Opt (16 µs)", 1: "Turbo (12 µs)", 2: "Safe (22 µs)", 3: "Ultra (10 µs)" };
+function tinMarginUsToMode(us) {
+  if (us === 12) return 1;
+  if (us === 22) return 2;
+  if (us === 10) return 3;
+  return 0;
+}
+
 function detectTimingPreset() {
+  if (state.dglAutoTin) return "auto-tin";
   const effLead = state.leadAuto ? (state.syncMode === "shutter-lock" ? 60 : 62) : state.leadUs;
   for (const [key, p] of Object.entries(TIMING_PRESETS)) {
     if (state.dglTargetUs === p.targetUs && state.dglCc0Us === p.cc0Us && effLead === p.leadUs) {
@@ -194,7 +204,7 @@ const state = {
   hasSavedPrefs: false,
   mouseAsleep: false,
   autoCheckUpdates: true,
-  appVersion: "1.0.3",
+  appVersion: "1.1.0-beta",
   repoUrl: "https://github.com/shaiuxx/WLMouse-Beast-X-V2-PureSync",
   releasesUrl: "https://github.com/shaiuxx/WLMouse-Beast-X-V2-PureSync/releases",
   updateChecking: false,
@@ -240,12 +250,23 @@ const state = {
   dglFeatAckSync: true,
   dglTargetUs: 36,
   dglCc0Us: 68,
-  dglMaxMotDepth: 2, // 2 = 2 Slots / Balanced (9.9/10 winner), 1 = Direct (1 uSOF ZQ), 3 = Stable (3 Slots)
+  dglMaxMotDepth: 2, // 2 = Balanced (250 us), 1 = Instant (Zero-Queue), 3 = Steady (375 us)
   dglCleanAck: true,
+  dglAutoTin: false, // Hardware Auto-T_IN host USB phase lock
+  dglTinMarginMode: 0, // 0 = 16 us Opt, 1 = 12 us Turbo, 2 = 22 us Safe, 3 = 10 us Ultra
   rxAckPll: true,
   ackFirstTryOnly: true,
-  ackGainMode: 0, // 0 = 1:8 Balanced (default), 1 = 1:4 Fast, 2 = 1:16 Gentle
-  q16RatioMode: 0, // 0 = 5/6 Exact 20K (default), 1 = 7/8 Gentle, 2 = 11/12 Light
+  ackGainMode: 0, // 0 = Balanced (1:8), 1 = Fast (1:4), 2 = Smooth (1:16), 3 = Turbo (1:2)
+  lowLatRf: false, // Runtime-toggleable Low-Latency RF wireless alignment (1K-8K wireless)
+  mouseLowLatRfActive: false,
+  fastClick: false, // Runtime-toggleable phase-locked 8K Omron D2FP optical click scan
+  mouseFastClickActive: false,
+  marginChecking: false,
+  marginCheckSec: 0,
+  marginCheckResult: "",
+  marginCheckLevel: "idle",
+  marginBase: null,
+  q16RatioMode: 0,
   mouseClSupported: false,
   mouseRxAckLocked: false,
   mouseAckRetrySkips: 0,
@@ -319,7 +340,7 @@ function applyPrefsObject(saved) {
   if (typeof saved.dglFeatAckSync === "boolean") state.dglFeatAckSync = saved.dglFeatAckSync;
   if (typeof saved.dglTargetUs === "number") {
     const t = Math.round(saved.dglTargetUs);
-    state.dglTargetUs = t >= 18 && t <= 60 ? t : 36;
+    state.dglTargetUs = t >= 1 && t <= 124 ? t : 36;
   }
   if (typeof saved.dglCc0Us === "number") {
     const c = Math.round(saved.dglCc0Us);
@@ -328,12 +349,16 @@ function applyPrefsObject(saved) {
   if (typeof saved.rxAckPll === "boolean") state.rxAckPll = saved.rxAckPll;
   if ([1, 2, 3].includes(saved.dglMaxMotDepth)) state.dglMaxMotDepth = saved.dglMaxMotDepth;
   if (typeof saved.dglCleanAck === "boolean") state.dglCleanAck = saved.dglCleanAck;
+  if (typeof saved.dglAutoTin === "boolean") state.dglAutoTin = saved.dglAutoTin;
+  if ([0, 1, 2, 3].includes(saved.dglTinMarginMode)) state.dglTinMarginMode = saved.dglTinMarginMode;
+  if (typeof saved.lowLatRf === "boolean") state.lowLatRf = saved.lowLatRf;
+  if (typeof saved.fastClick === "boolean") state.fastClick = saved.fastClick;
   if (saved.r5bAckRev === 1 && typeof saved.ackFirstTryOnly === "boolean") {
     state.ackFirstTryOnly = saved.ackFirstTryOnly;
   } else {
     state.ackFirstTryOnly = true;
   }
-  if ([0, 1, 2].includes(saved.ackGainMode)) state.ackGainMode = saved.ackGainMode;
+  if ([0, 1, 2, 3].includes(saved.ackGainMode)) state.ackGainMode = saved.ackGainMode;
   if ([0, 1, 2].includes(saved.q16RatioMode)) state.q16RatioMode = saved.q16RatioMode;
   return true;
 }
@@ -402,9 +427,13 @@ function buildPrefsPayload() {
     dglCc0Us: state.dglCc0Us,
     dglMaxMotDepth: state.dglMaxMotDepth,
     dglCleanAck: state.dglCleanAck,
+    dglAutoTin: state.dglAutoTin,
+    dglTinMarginMode: state.dglTinMarginMode,
     rxAckPll: state.rxAckPll,
     ackFirstTryOnly: state.ackFirstTryOnly,
     ackGainMode: state.ackGainMode,
+    lowLatRf: state.lowLatRf,
+    fastClick: state.fastClick,
     q16RatioMode: state.q16RatioMode,
   };
 }
@@ -680,11 +709,19 @@ async function syncDonglePureSyncFromTransport(dglTr, { applyAuto = false, syncU
   state.dglSupported = true;
   state.dglFwLabel = lbl || "0.0.15.0-PureSync RX";
 
+  const wantMarginUs = TIN_MARGIN_US[state.dglTinMarginMode] ?? 16;
+  const expectedTargetUs =
+    state.dglAutoTin && dglTel.hasTinExt && dglTel.tinLocked
+      ? (dglTel.hostTinUs - wantMarginUs + 125) % 125
+      : state.dglTargetUs;
   const dglDrifted =
     dglTel.enabled &&
     state.hasSavedPrefs &&
     (dglTel.maxMotDepth !== state.dglMaxMotDepth ||
-      dglTel.targetUs !== state.dglTargetUs ||
+      (!state.dglAutoTin && dglTel.targetUs !== expectedTargetUs) ||
+      (dglTel.hasTinExt &&
+        (Boolean(dglTel.autoTinEn) !== Boolean(state.dglAutoTin) ||
+          (state.dglAutoTin && dglTel.tinMarginUs !== wantMarginUs))) ||
       (dglTel.featUsofPrio && dglTel.cc0Us !== state.dglCc0Us) ||
       Boolean(dglTel.featUsofPrio) !== Boolean(state.dglFeatPrio) ||
       Boolean(dglTel.featDirectEp1) !== Boolean(state.dglFeatDirectEp1) ||
@@ -708,6 +745,8 @@ async function syncDonglePureSyncFromTransport(dglTr, { applyAuto = false, syncU
         cc0Us: state.dglCc0Us,
         maxMotDepth: state.dglMaxMotDepth,
         cleanAckFilter: state.dglCleanAck,
+        autoTin: state.dglAutoTin,
+        tinMarginMode: state.dglTinMarginMode,
       })
       .catch(() => dglTel);
     state.lastDglTel = restored?.supported ? restored : dglTel;
@@ -722,7 +761,11 @@ async function syncDonglePureSyncFromTransport(dglTr, { applyAuto = false, syncU
     state.dglFeatPrio = Boolean(dglTel.featUsofPrio);
     state.dglFeatDirectEp1 = Boolean(dglTel.featDirectEp1);
     state.dglFeatAckSync = Boolean(dglTel.featAckSync);
-    if (dglTel.targetUs >= 15 && dglTel.targetUs <= 90) state.dglTargetUs = dglTel.targetUs;
+    if (dglTel.hasTinExt) {
+      state.dglAutoTin = Boolean(dglTel.autoTinEn);
+      state.dglTinMarginMode = tinMarginUsToMode(dglTel.tinMarginUs);
+    }
+    if (!state.dglAutoTin && dglTel.targetUs >= 1 && dglTel.targetUs <= 124) state.dglTargetUs = dglTel.targetUs;
     if (dglTel.featUsofPrio && dglTel.cc0Us >= 35 && dglTel.cc0Us <= 105) state.dglCc0Us = dglTel.cc0Us;
     if ([1, 2, 3].includes(dglTel.maxMotDepth)) state.dglMaxMotDepth = dglTel.maxMotDepth;
     if (typeof dglTel.cleanAckOn === "boolean") state.dglCleanAck = dglTel.cleanAckOn;
@@ -926,7 +969,7 @@ async function _doConnectAndSync({ promptIfEmpty = true, applyAuto = false } = {
         renderPerfCard();
       } else if (ev.type === "pollingRate" && ev.hz) {
         state.pollingHz = ev.hz;
-        renderPerfCard();
+        renderAll();
       } else if (ev.type === "lod" && ev.mm) {
         state.lodMm = lodIndexToMm(lodMmToIndex(ev.mm));
         renderPerfCard();
@@ -1127,6 +1170,10 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
             }
           }
           state.landingMode = st85.landingMode ?? 1;
+          state.lowLatRf = Boolean(st85.lowLatRfEn);
+          state.mouseLowLatRfActive = Boolean(st85.lowLatRfActive);
+          state.fastClick = Boolean(st85.fastClickEn);
+          state.mouseFastClickActive = Boolean(st85.fastClickActive);
           if (st85.hasRawFlags) {
             state.noSmooth5050 = Boolean(st85.noSmooth5050);
             state.noDownshift = Boolean(st85.noDownshift);
@@ -1135,14 +1182,20 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
             if (state.mouseClSupported) {
               state.rxAckPll = Boolean(st85.rxAckPll);
               state.ackFirstTryOnly = Boolean(st85.ackFirstTryOnly);
-              if ([0, 1, 2].includes(st85.ackGainMode)) state.ackGainMode = st85.ackGainMode;
+              if ([0, 1, 2, 3].includes(st85.ackGainMode)) state.ackGainMode = st85.ackGainMode;
             }
           }
           if (st85.hasR5Stats) state.mouseAckRetrySkips = st85.ackRetrySkips || 0;
         } else {
           state.mouseRxAckLocked = false;
+          state.mouseLowLatRfActive = false;
+          state.mouseFastClickActive = false;
         }
       } else {
+        if (st85?.supported) {
+          state.mouseLowLatRfActive = Boolean(st85.lowLatRfActive);
+          state.mouseFastClickActive = Boolean(st85.fastClickActive);
+        }
         if (st85?.hasRawFlags) state.mouseRxAckLocked = Boolean(st85.rxAckLocked);
         if (st85?.hasR5Stats) state.mouseAckRetrySkips = st85.ackRetrySkips || 0;
         // If mouse stayed active across wake/restart but drifted from saved gain/timing/flags, re-apply saved pipeline
@@ -1150,7 +1203,10 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
         const mouseDrifted =
           (slk.leadUs >= 30 && slk.leadUs <= 80 && slk.leadUs !== effLead) ||
           Boolean(slk.idleStream) !== Boolean(state.idleStream) ||
-          (st85?.supported && st85.landingMode !== state.landingMode) ||
+          (st85?.supported &&
+            (st85.landingMode !== state.landingMode ||
+              Boolean(st85.lowLatRfEn) !== Boolean(state.lowLatRf) ||
+              Boolean(st85.fastClickEn) !== Boolean(state.fastClick))) ||
           (st85?.hasRawFlags &&
             (Boolean(st85.noSmooth5050) !== Boolean(state.noSmooth5050) ||
               Boolean(st85.noDownshift) !== Boolean(state.noDownshift) ||
@@ -1166,6 +1222,8 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
       // Mouse is on Stock Path (PureSync OFF): keep user's saved preferences intact!
       state.desiredMasterOn = false;
       state.mouseRxAckLocked = false;
+      state.mouseLowLatRfActive = false;
+      state.mouseFastClickActive = false;
       if (st85?.hasR5Stats) state.mouseAckRetrySkips = st85.ackRetrySkips || 0;
     }
 
@@ -1246,7 +1304,7 @@ let pendingDongleApply = null;
 
 async function applyDongleConfig(
   reason = "Applied 8K Receiver configuration",
-  { resetMinMax = false, resetCounters = false, silent = false } = {}
+  { resetMinMax = false, resetCounters = false, recalTin = false, silent = false } = {}
 ) {
   if (state.flashing) return;
   savePrefs();
@@ -1261,18 +1319,19 @@ async function applyDongleConfig(
       reason,
       resetMinMax: Boolean(pendingDongleApply?.resetMinMax || resetMinMax),
       resetCounters: Boolean(pendingDongleApply?.resetCounters || resetCounters),
+      recalTin: Boolean(pendingDongleApply?.recalTin || recalTin),
       silent: Boolean(pendingDongleApply ? pendingDongleApply.silent && silent : silent),
     };
     return dongleApplyInFlight;
   }
 
   dongleApplyInFlight = (async () => {
-    let req = { reason, resetMinMax, resetCounters, silent };
+    let req = { reason, resetMinMax, resetCounters, recalTin, silent };
     while (req) {
       pendingDongleApply = null;
       try {
         const enable = wantDongleEnable();
-        const tel = await withDongleTransport((dglTr) =>
+        let tel = await withDongleTransport((dglTr) =>
           dglTr.configureDonglePureSync({
             enable,
             featUsofPrio: state.dglFeatPrio,
@@ -1282,15 +1341,46 @@ async function applyDongleConfig(
             cc0Us: state.dglCc0Us,
             maxMotDepth: state.dglMaxMotDepth,
             cleanAckFilter: state.dglCleanAck,
+            autoTin: state.dglAutoTin,
+            tinMarginMode: state.dglTinMarginMode,
+            recalTin: Boolean(req.recalTin),
             resetMinMax: req.resetMinMax,
             resetCounters: req.resetCounters,
           })
         );
+        if (tel?.supported && enable && state.dglFeatDirectEp1 && tel.hasTinExt && (req.recalTin || !tel.tinLocked)) {
+          await new Promise((r) => setTimeout(r, 35));
+          const settled = await withDongleTransport((dglTr) => dglTr.getDonglePureSyncTelemetry("high")).catch(() => null);
+          if (settled?.supported) tel = settled;
+        }
         if (tel?.supported) {
           state.lastDglTel = tel;
+          if (req.resetCounters) {
+            state.marginBase = { tx: 0, defers: 0, coal: 0 };
+            if (!state.marginChecking) {
+              state.marginCheckResult = "";
+              state.marginCheckLevel = "idle";
+            }
+          } else if (req.recalTin || req.resetMinMax) {
+            state.marginBase = {
+              tx: tel.ep1TxCount || 0,
+              defers: tel.epBusyDefers || 0,
+              coal: tel.ep1Coalesced || 0,
+            };
+            if (!state.marginChecking) {
+              state.marginCheckResult = "";
+              state.marginCheckLevel = "idle";
+            }
+          }
         }
         renderAll();
-        if (!req.silent) setStatus(req.reason);
+        if (!req.silent) {
+          if (req.recalTin && tel?.tinLocked) {
+            setStatus(`Port calibrated: Host T_IN = ${tel.hostTinUs} µs · Target = ${tel.targetUs} µs`);
+          } else {
+            setStatus(req.reason);
+          }
+        }
       } catch (err) {
         if (!req.silent) setStatus(`Receiver update failed: ${err?.message || "check 8K RX connection"}`);
       }
@@ -1331,6 +1421,8 @@ async function applyPipelineConfig(reason = "Applied PureSync configuration") {
           // 100% Stock Path on upgraded firmware
           await liveTr.disableSensorLock({ idleStream: false });
           state.mouseRxAckLocked = false;
+          state.mouseLowLatRfActive = false;
+          state.mouseFastClickActive = false;
           if (state.dglSupported) {
             await withDongleTransport((dglTr) =>
               dglTr.configureDonglePureSync({
@@ -1381,6 +1473,8 @@ async function applyPipelineConfig(reason = "Applied PureSync configuration") {
             rxAckPll: Boolean(state.rxAckPll),
             ackFirstTryOnly: Boolean(state.ackFirstTryOnly),
             ackGainMode: state.ackGainMode,
+            lowLatRf: Boolean(state.lowLatRf),
+            fastClick: Boolean(state.fastClick),
             q16RatioMode: state.q16RatioMode,
             fixedFpsLock: Boolean(state.fixedFpsLock),
             paw0654: state.paw0654Override,
@@ -1388,6 +1482,10 @@ async function applyPipelineConfig(reason = "Applied PureSync configuration") {
           });
 
           const st85 = await liveTr.getNoSkipStats("normal").catch(() => null);
+          if (st85?.supported) {
+            state.mouseLowLatRfActive = Boolean(st85.lowLatRfActive);
+            state.mouseFastClickActive = Boolean(st85.fastClickActive);
+          }
           if (st85?.hasRawFlags) state.mouseRxAckLocked = Boolean(st85.rxAckLocked);
           if (st85?.hasR5Stats) state.mouseAckRetrySkips = st85.ackRetrySkips || 0;
           if (state.noSmooth5050) {
@@ -1413,6 +1511,153 @@ async function applyPipelineConfig(reason = "Applied PureSync configuration") {
     pipelineApplyInFlight = null;
   });
   return pipelineApplyInFlight;
+}
+
+// ---------- Margin Health & 3-Second Live Swipe Stability Check ----------
+
+const MARGIN_WIDER_ORDER = [3, 1, 0, 2]; // Ultra (10) -> Turbo (12) -> Opt (16) -> Safe (22)
+
+function computeMarginHealth(dglTel = state.lastDglTel) {
+  if (!dglTel?.supported) {
+    return { level: "idle", shortText: "", fullText: "—", dTx: 0, dDefers: 0, dCoal: 0 };
+  }
+  if (!dglTel.hasMarginExt) {
+    return { level: "unsupported", shortText: "", fullText: "Update Receiver FW", dTx: 0, dDefers: 0, dCoal: 0 };
+  }
+  if (!dglTel.enabled || !dglTel.featDirectEp1) {
+    return { level: "idle", shortText: "", fullText: "PureSync OFF", dTx: 0, dDefers: 0, dCoal: 0 };
+  }
+  if (state.marginBase && dglTel.ep1TxCount < state.marginBase.tx) {
+    state.marginBase = { tx: 0, defers: 0, coal: 0 };
+  }
+  const base = state.marginBase || { tx: 0, defers: 0, coal: 0 };
+  const dTx = (dglTel.ep1TxCount - base.tx) >>> 0;
+  const dDefers = (dglTel.epBusyDefers - base.defers) & 0xffff;
+  const dCoal = (dglTel.ep1Coalesced - base.coal) >>> 0;
+
+  if (dDefers === 0) {
+    if (dTx < 100) {
+      return { level: "idle", shortText: "", fullText: "0 slips (swipe to test)", dTx, dDefers, dCoal };
+    }
+    return { level: "clean", shortText: "Clean · 0 slips", fullText: "Clean · 0 slips", dTx, dDefers, dCoal };
+  }
+  const slipPct = dTx > 0 ? (dDefers * 100) / dTx : 100;
+  if (dDefers <= 2 && slipPct <= 0.05) {
+    const s = `${dDefers} slip${dDefers === 1 ? "" : "s"}`;
+    return { level: "clean", shortText: `Clean · ${s}`, fullText: `Clean · ${s}`, dTx, dDefers, dCoal };
+  }
+  if (slipPct <= 0.5) {
+    return {
+      level: "warn",
+      shortText: `Borderline (${dDefers} slips)`,
+      fullText: `Borderline · ${dDefers} slips (${slipPct.toFixed(2)}%)`,
+      dTx,
+      dDefers,
+      dCoal,
+    };
+  }
+  return {
+    level: "tight",
+    shortText: `Too Tight (${dDefers} slips)`,
+    fullText: `Too Tight · ${dDefers} slips (${slipPct.toFixed(1)}%)`,
+    dTx,
+    dDefers,
+    dCoal,
+  };
+}
+
+function nextWiderMarginLabel(curMode) {
+  const idx = MARGIN_WIDER_ORDER.indexOf(curMode);
+  if (idx >= 0 && idx < MARGIN_WIDER_ORDER.length - 1) {
+    return TIN_MARGIN_LABELS[MARGIN_WIDER_ORDER[idx + 1]] || "Opt (16 µs)";
+  }
+  return "Safe (22 µs)";
+}
+
+async function runQuickMarginCheck() {
+  if (state.marginChecking || state.flashing) return;
+  if (!state.dglSupported) {
+    setStatus("Flash updated PureSync 8K Receiver to run 3s margin check");
+    return;
+  }
+  if (!state.masterOn || !wantDongleEnable() || !state.dglFeatDirectEp1) {
+    setStatus("Turn PureSync ON before running 3s margin check");
+    return;
+  }
+
+  state.marginChecking = true;
+  state.marginCheckSec = 3;
+  state.marginCheckResult = "";
+  state.marginCheckLevel = "idle";
+  renderAll();
+  setStatus("Swipe mouse smoothly across pad... 3s");
+
+  try {
+    await applyDongleConfig("Starting 3s margin check...", { resetMinMax: true, silent: true });
+    const startTel = await withDongleTransport((t) => t.getDonglePureSyncTelemetry("high")).catch(() => null);
+    if (!startTel?.supported || !startTel.hasMarginExt) {
+      state.marginChecking = false;
+      state.marginCheckSec = 0;
+      renderAll();
+      setStatus("Re-flash updated PureSync Receiver firmware to unlock 3s margin check");
+      return;
+    }
+
+    const stepMs =
+      typeof window !== "undefined" && Number(window.__pureSyncMarginCheckMs) > 0
+        ? Number(window.__pureSyncMarginCheckMs)
+        : 1000;
+    for (let sec = 3; sec >= 1; sec--) {
+      state.marginCheckSec = sec;
+      renderAll();
+      setStatus(`Swipe mouse smoothly across pad... ${sec}s`);
+      await new Promise((r) => setTimeout(r, stepMs));
+    }
+
+    const endTel = await withDongleTransport((t) => t.getDonglePureSyncTelemetry("high")).catch(() => null);
+    if (!endTel?.supported) {
+      throw new Error("receiver telemetry lost during check");
+    }
+    state.lastDglTel = endTel;
+    state.marginBase = {
+      tx: startTel.ep1TxCount || 0,
+      defers: startTel.epBusyDefers || 0,
+      coal: startTel.ep1Coalesced || 0,
+    };
+
+    const dTx = (endTel.ep1TxCount - startTel.ep1TxCount) >>> 0;
+    const dCoal = (endTel.ep1Coalesced - startTel.ep1Coalesced) >>> 0;
+    const dDefers = (endTel.epBusyDefers - startTel.epBusyDefers) & 0xffff;
+    const spanTxt = endTel.hasSpan ? `Δ${endTel.phaseSpanUs} µs` : "—";
+
+    if (dTx < 150) {
+      state.marginCheckLevel = "warn";
+      state.marginCheckResult = `No swipe (${dTx} pkts) — move mouse during 3s check`;
+    } else if (dDefers === 0 && dCoal <= 2) {
+      state.marginCheckLevel = "clean";
+      state.marginCheckResult = `PASS · ${dTx.toLocaleString()} pkts · ${spanTxt} · 0 slips`;
+    } else if (dDefers > 0 && (dDefers * 100) / dTx > 0.25) {
+      const nextLbl = nextWiderMarginLabel(state.dglTinMarginMode);
+      const pct = ((dDefers * 100) / dTx).toFixed(2);
+      state.marginCheckLevel = "tight";
+      state.marginCheckResult = `TIGHT · ${dDefers} slips (${pct}%) — try ${nextLbl}`;
+    } else if (dDefers > 0) {
+      state.marginCheckLevel = "warn";
+      state.marginCheckResult = `BORDERLINE · ${dDefers} slips · ${spanTxt}`;
+    } else {
+      state.marginCheckLevel = "warn";
+      state.marginCheckResult = `PASS (0 slips, +${dCoal} coal) · ${spanTxt}`;
+    }
+    setStatus(state.marginCheckResult);
+  } catch (err) {
+    state.marginCheckLevel = "warn";
+    state.marginCheckResult = "";
+    setStatus(`Margin check failed: ${err?.message || "check 8K RX connection"}`);
+  } finally {
+    state.marginChecking = false;
+    state.marginCheckSec = 0;
+    renderAll();
+  }
 }
 
 // ---------- Rendering ----------
@@ -1557,7 +1802,12 @@ function renderPureSyncCards() {
     const respNames = { 1: "Instant", 2: "Balanced", 3: "Steady" };
     const timingPresetKey = detectTimingPreset();
     const timingPresetObj = TIMING_PRESETS[timingPresetKey];
-    const timingLabel = timingPresetObj ? timingPresetObj.label : "Custom";
+    const timingLabel =
+      timingPresetKey === "auto-tin"
+        ? "Auto T_IN"
+        : timingPresetObj
+          ? timingPresetObj.label
+          : "Custom";
     if (psTag && psSub) {
       if (state.mouseAsleep && state.connected && !state.isWired) {
         psTag.textContent = "ASLEEP";
@@ -1595,9 +1845,45 @@ function renderPureSyncCards() {
       $("#val-ps-timing").textContent = timingLabel;
     }
     for (const btn of $$("#ps-timing-group .seg-btn")) {
-      btn.classList.toggle("is-active", btn.dataset.psTiming === timingPresetKey);
+      btn.classList.toggle("is-active", !state.dglAutoTin && btn.dataset.psTiming === timingPresetKey);
     }
-    const gainMap = { 1: "Fast", 0: "Balanced", 2: "Smooth" };
+
+    // Auto Port Timing (T_IN) + Margin Health
+    setSwitch($("#toggle-ps-autotin"), state.dglAutoTin);
+    const mh = computeMarginHealth(state.lastDglTel);
+    const checkBtnPs = $("#btn-ps-check-margin");
+    if (checkBtnPs) {
+      checkBtnPs.disabled = Boolean(state.marginChecking || state.flashing || !state.dglSupported);
+      checkBtnPs.textContent = state.marginChecking ? `${state.marginCheckSec}s...` : "Check 3s";
+      checkBtnPs.classList.toggle("mini-gold", Boolean(state.marginChecking));
+    }
+    if ($("#val-ps-autotin")) {
+      const dt = state.lastDglTel;
+      const mUs = TIN_MARGIN_US[state.dglTinMarginMode] ?? 16;
+      if (state.marginChecking) {
+        $("#val-ps-autotin").textContent = `Swipe mouse smoothly... ${state.marginCheckSec}s`;
+      } else if (state.marginCheckResult) {
+        $("#val-ps-autotin").textContent = state.marginCheckResult;
+      } else if (!state.dglSupported) {
+        $("#val-ps-autotin").textContent = "Flash PureSync Receiver to measure";
+      } else if (dt?.hasTinExt && dt?.tinLocked) {
+        const autoTgt = (dt.hostTinUs - mUs + 125) % 125;
+        const healthSuffix = state.dglAutoTin && mh.shortText ? ` · ${mh.shortText}` : "";
+        $("#val-ps-autotin").textContent = state.dglAutoTin
+          ? `Locked · Port ${dt.hostTinUs} µs → Target ${autoTgt} µs${healthSuffix}`
+          : `Off · Measured Port T_IN: ${dt.hostTinUs} µs`;
+      } else if (dt && !dt.hasTinExt) {
+        $("#val-ps-autotin").textContent = "Update PureSync Receiver FW for Auto T_IN";
+      } else {
+        $("#val-ps-autotin").textContent = state.dglAutoTin ? "On · Click Recal to measure" : "Off · Manual Timing";
+      }
+    }
+    $("#ps-tin-margin-group")?.classList.toggle("is-dimmed", !state.dglAutoTin);
+    for (const btn of $$("#ps-tin-margin-group .seg-btn")) {
+      btn.classList.toggle("is-active", Number(btn.dataset.psTinMargin) === state.dglTinMarginMode);
+    }
+
+    const gainMap = { 1: "Fast", 0: "Balanced", 2: "Smooth", 3: "Turbo" };
     if ($("#val-ps-gain")) {
       $("#val-ps-gain").textContent = gainMap[state.ackGainMode] || "Balanced";
     }
@@ -1629,6 +1915,26 @@ function renderPureSyncCards() {
       $("#val-ps-msync").textContent = msyncOn ? "On" : "Off";
     }
     setSwitch($("#toggle-ps-msync"), msyncOn);
+    setSwitch($("#toggle-ps-lowlatrf"), state.lowLatRf);
+    if ($("#val-ps-lowlatrf")) {
+      $("#val-ps-lowlatrf").textContent = !state.lowLatRf
+        ? "Off"
+        : state.isWired
+          ? "On (Wireless only)"
+          : state.mouseLowLatRfActive
+            ? state.pollingHz >= 8000
+              ? "Active (-100 µs)"
+              : "Active (Sub-8K)"
+            : "On";
+    }
+    setSwitch($("#toggle-ps-fastclick"), state.fastClick);
+    if ($("#val-ps-fastclick")) {
+      $("#val-ps-fastclick").textContent = !state.fastClick
+        ? "Off"
+        : state.mouseFastClickActive
+          ? "Active (8K Locked)"
+          : "On";
+    }
   }
 
   setSwitch($("#toggle-idle"), state.idleStream);
@@ -2076,7 +2382,7 @@ function bindEvents() {
       if (!state.transport) return;
       const hz = Number(btn.dataset.hz);
       state.pollingHz = hz;
-      renderPerfCard();
+      renderAll();
       await state.transport.setPollingRate(state.profileId, hz);
       setStatus(`Polling rate set to ${hz} Hz`);
     });
@@ -2281,6 +2587,7 @@ function bindEvents() {
   const handleTimingPresetSelect = async (presetKey) => {
     const p = TIMING_PRESETS[presetKey];
     if (!p) return;
+    state.dglAutoTin = false;
     state.dglTargetUs = p.targetUs;
     state.dglCc0Us = p.cc0Us;
     state.leadUs = p.leadUs;
@@ -2301,9 +2608,62 @@ function bindEvents() {
     btn.addEventListener("click", () => handleTimingPresetSelect(btn.dataset.psTiming));
   }
 
+  const handleAutoTinToggle = async () => {
+    state.dglAutoTin = !state.dglAutoTin;
+    if (state.dglAutoTin) {
+      state.dglMonitor = true;
+      state.dglFeatDirectEp1 = true;
+      state.dglFeatAckSync = true;
+    }
+    const mUs = TIN_MARGIN_US[state.dglTinMarginMode] ?? 16;
+    const msg = state.dglAutoTin
+      ? `Auto Port Timing (T_IN): ON (margin ${mUs} µs)`
+      : `Auto Port Timing (T_IN): OFF (manual timing)`;
+    if (state.masterOn) {
+      await applyDongleConfig(msg, { resetMinMax: true });
+    } else {
+      savePrefs();
+      renderAll();
+      setStatus(`${msg} · toggle PureSync ON to engage`);
+    }
+  };
+  $("#toggle-ps-autotin")?.addEventListener("click", handleAutoTinToggle);
+
+  $("#btn-ps-recal-tin")?.addEventListener("click", async () => {
+    if (!state.dglSupported) {
+      setStatus("Flash PureSync 8K Receiver to run hardware T_IN port scan");
+      return;
+    }
+    state.dglMonitor = true;
+    state.dglFeatDirectEp1 = true;
+    await applyDongleConfig("Scanning USB port host T_IN phase...", { recalTin: true, resetMinMax: true });
+  });
+
+  $("#btn-ps-check-margin")?.addEventListener("click", () => runQuickMarginCheck());
+
+  for (const btn of $$("[data-ps-tin-margin]")) {
+    btn.addEventListener("click", async () => {
+      const marginMode = Number(btn.dataset.psTinMargin);
+      state.dglTinMarginMode = [0, 1, 2, 3].includes(marginMode) ? marginMode : 0;
+      state.dglAutoTin = true;
+      state.dglMonitor = true;
+      state.dglFeatDirectEp1 = true;
+      state.dglFeatAckSync = true;
+      const lbl = TIN_MARGIN_LABELS[state.dglTinMarginMode] || "Opt (16 µs)";
+      const msg = `Auto T_IN Margin: ${lbl}`;
+      if (state.masterOn) {
+        await applyDongleConfig(msg, { resetMinMax: true });
+      } else {
+        savePrefs();
+        renderAll();
+        setStatus(`${msg} · toggle PureSync ON to engage`);
+      }
+    });
+  }
+
   const handleClockLockGainSelect = (gainVal) => {
-    state.ackGainMode = [0, 1, 2].includes(gainVal) ? gainVal : 0;
-    const labels = { 1: "Fast", 0: "Balanced", 2: "Smooth" };
+    state.ackGainMode = [0, 1, 2, 3].includes(gainVal) ? gainVal : 0;
+    const labels = { 1: "Fast", 0: "Balanced", 2: "Smooth", 3: "Turbo" };
     const msg = `Wireless Sync Recovery: ${labels[state.ackGainMode]}`;
     savePrefs();
     renderAll();
@@ -2317,6 +2677,34 @@ function bindEvents() {
   for (const btn of $$("#ps-gain-group .seg-btn")) {
     btn.addEventListener("click", () => handleClockLockGainSelect(Number(btn.dataset.psGain)));
   }
+
+  $("#toggle-ps-lowlatrf")?.addEventListener("click", async () => {
+    state.lowLatRf = !state.lowLatRf;
+    const msg = state.lowLatRf
+      ? "Low-Latency RF (1K–8K Wireless): ON"
+      : "Low-Latency RF (1K–8K Wireless): OFF";
+    savePrefs();
+    renderAll();
+    if (state.masterOn) {
+      await applyPipelineConfig(msg);
+    } else {
+      setStatus(`${msg} · toggle PureSync ON to engage`);
+    }
+  });
+
+  $("#toggle-ps-fastclick")?.addEventListener("click", async () => {
+    state.fastClick = !state.fastClick;
+    const msg = state.fastClick
+      ? "Fast Click Scan (8K): ON (phase-locked 8,000 Hz optical click scan)"
+      : "Fast Click Scan (8K): OFF (stock click scan restored)";
+    savePrefs();
+    renderAll();
+    if (state.masterOn) {
+      await applyPipelineConfig(msg);
+    } else {
+      setStatus(`${msg} · toggle PureSync ON to engage`);
+    }
+  });
 
   const handleHwMsyncToggle = async () => {
     const nextOn = state.reg0d48 !== 0xfd;

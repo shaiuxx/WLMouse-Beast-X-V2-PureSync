@@ -251,26 +251,23 @@ html.is-window-blank .chassis {
 
 .bento-col-right #card-puresync-main {
   flex: 0 0 auto;
-}
-
-.bento-col-right #card-puresync-main {
-  padding: 12px 14px;
-  gap: 9px;
+  padding: 10px 14px;
+  gap: 7px;
 }
 
 .bento-col-right #card-puresync-main .ps-suite-stack {
-  gap: 8px;
+  gap: 6px;
 }
 
 .bento-col-right #card-fw {
   flex: 1;
-  padding: 9px 13px;
-  gap: 7px;
+  padding: 8px 13px;
+  gap: 6px;
 }
 
 .bento-col-right #card-fw .fw-btn-grid {
   flex: 1;
-  gap: 7px;
+  gap: 6px;
   grid-template-rows: 1fr 1fr;
 }
 
@@ -282,8 +279,8 @@ html.is-window-blank .chassis {
 
 .bento-col-right #card-updates {
   flex: 0 0 auto;
-  padding: 9px 12px;
-  gap: 7px;
+  padding: 8px 12px;
+  gap: 6px;
 }
 
 .main-pane::-webkit-scrollbar {

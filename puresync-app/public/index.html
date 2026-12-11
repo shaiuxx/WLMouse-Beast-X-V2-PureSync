@@ -250,7 +250,7 @@
             </div>
 
             <div class="bento-col bento-col-right">
-              <!-- Card 2B: PureSync Unified Suite (Added below Pipeline in Private; replaces Pipeline in Public) -->
+              <!-- Card 2B: PureSync Unified Suite -->
               <section class="card card-hero glass" id="card-puresync-main">
                 <div class="row-between">
                   <div class="row-copy">
@@ -305,6 +305,30 @@
                   <div class="hairline"></div>
 
                   <div class="ps-sub-row">
+                    <div class="ctrl-row compact">
+                      <div class="row-copy">
+                        <span class="calib-label">Auto Port Timing (T<sub>IN</sub>)</span>
+                        <span id="val-ps-autotin" class="row-hint">Off &middot; Manual Timing</span>
+                      </div>
+                      <div class="spi-actions">
+                        <button id="btn-ps-check-margin" class="mini-btn" type="button" title="Run a 3-second swipe stability check to verify 0 missed microframes at your selected margin">Check 3s</button>
+                        <button id="btn-ps-recal-tin" class="mini-btn" type="button" title="Run a 1.5 ms hardware scan to measure this USB port's exact host IN-token phase">Recal</button>
+                        <button id="toggle-ps-autotin" class="lux-switch" type="button" role="switch" aria-checked="false" title="Automatically lock receiver arrival phase right before your PC USB port's measured IN token">
+                          <span class="lux-thumb"></span>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="seg-group" id="ps-tin-margin-group" role="radiogroup" aria-label="Auto Port Timing Margin">
+                      <button type="button" class="seg-btn" data-ps-tin-margin="2" title="22 µs safety lead before host USB IN token (most forgiving)">Safe <small>22</small></button>
+                      <button type="button" class="seg-btn is-active" data-ps-tin-margin="0" title="16 µs lead before host USB IN token (recommended)">Opt <small>16</small></button>
+                      <button type="button" class="seg-btn" data-ps-tin-margin="1" title="12 µs tight lead before host USB IN token (lower latency)">Turbo <small>12</small></button>
+                      <button type="button" class="seg-btn" data-ps-tin-margin="3" title="10 µs minimum lead before host USB IN token (lowest latency — run Check 3s to verify)">Ultra <small>10</small></button>
+                    </div>
+                  </div>
+
+                  <div class="hairline"></div>
+
+                  <div class="ps-sub-row">
                     <div class="row-between">
                       <span class="calib-label" id="lbl-ps-gain">Wireless Sync Recovery</span>
                       <span id="val-ps-gain" class="row-hint">Balanced</span>
@@ -312,7 +336,8 @@
                     <div class="seg-group" id="ps-gain-group" role="radiogroup" aria-label="Wireless Sync Recovery">
                       <button type="button" class="seg-btn" data-ps-gain="2" title="Smoothest, ultra-gentle sync adjustments for minimal jitter">Smooth</button>
                       <button type="button" class="seg-btn is-active" data-ps-gain="0" title="Balanced wireless sync recovery and steadiness (recommended)">Balanced</button>
-                      <button type="button" class="seg-btn" data-ps-gain="1" title="Fastest wireless sync recovery after wake or RF interference">Fast</button>
+                      <button type="button" class="seg-btn" data-ps-gain="1" title="Fast 1:4 wireless sync recovery after wake or RF interference">Fast</button>
+                      <button type="button" class="seg-btn" data-ps-gain="3" title="Ultra-fast 1:2 wireless sync recovery — locks phase in ~3 ms">Turbo</button>
                     </div>
                   </div>
 
@@ -338,6 +363,34 @@
                     <div class="spi-actions">
                       <span id="val-ps-msync" class="row-hint">Off</span>
                       <button id="toggle-ps-msync" class="lux-switch" type="button" role="switch" aria-checked="false" title="Toggle hardware MotionSync on the optical sensor">
+                        <span class="lux-thumb"></span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="hairline"></div>
+
+                  <div class="ctrl-row compact ps-msync-row">
+                    <div class="row-copy">
+                      <span class="calib-label" id="lbl-ps-lowlatrf">Low-Latency RF</span>
+                    </div>
+                    <div class="spi-actions">
+                      <span id="val-ps-lowlatrf" class="row-hint">Off</span>
+                      <button id="toggle-ps-lowlatrf" class="lux-switch" type="button" role="switch" aria-checked="false" title="Aligns 1K–8K wireless RF transmission right after sensor readout for lower wireless latency">
+                        <span class="lux-thumb"></span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="hairline"></div>
+
+                  <div class="ctrl-row compact ps-msync-row">
+                    <div class="row-copy">
+                      <span class="calib-label" id="lbl-ps-fastclick">Fast Click Scan (8K)</span>
+                    </div>
+                    <div class="spi-actions">
+                      <span id="val-ps-fastclick" class="row-hint">Off</span>
+                      <button id="toggle-ps-fastclick" class="lux-switch" type="button" role="switch" aria-checked="false" title="Phase-locks Omron D2FP optical switch scan to 8,000 Hz right before each wireless RF or USB-C packet (28.8% LED duty)">
                         <span class="lux-thumb"></span>
                       </button>
                     </div>
@@ -421,7 +474,7 @@
                     type="button"
                     title="Current PureSync version"
                   >
-                    v1.0.3
+                    v1.1.0-beta
                   </button>
                 </div>
               </section>

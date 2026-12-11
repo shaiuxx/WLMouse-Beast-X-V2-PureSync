@@ -71,16 +71,23 @@ Every multi-step control in PureSync follows one consistent rule from **left to 
   - **`Instant`** — zero-queue delivery for absolute minimum click & motion delay on clean, close-range setups.
 
 - **Timing** (`Safe` → `Optimal` → `Turbo`)  
-  Controls how tightly the mouse and receiver time each wireless handoff right before your PC polls the USB port.
+  Controls how tightly the mouse and receiver time each wireless handoff right before your PC polls the USB port (used when **Auto Port Timing** is off).
   - **`Safe`** — widest safety margin; works reliably on laptops, front-panel ports, USB hubs, and busy wireless environments.
   - **`Optimal`** *(Default)* — tuned sweet spot for direct rear motherboard USB ports with top-tier stability and low latency.
   - **`Turbo`** — tightest possible handoff for shaving the last few microseconds on a clean desktop port. *(If you ever notice micro-stutters on `Turbo`, drop back to `Optimal`.)*
 
-- **Wireless Sync Recovery** (`Smooth` → `Balanced` → `Fast`)  
+- **Auto Port Timing (`T_IN`)** (`Off` / `On` · `Safe 22` → `Opt 16` → `Turbo 12` → `Ultra 10` · `Recal` · `Check 3s`)  
+  Automatically measures your PC USB port's exact host IN-token phase (`~1.5 ms` hardware scan) and locks wireless packet arrival right before your USB port polls — working reliably on any motherboard, chipset, or USB controller without manual guesswork.
+  - **`Safe 22` / `Opt 16` / `Turbo 12` / `Ultra 10`** — selects how many microseconds ahead of the USB IN token each packet arrives (smaller margin = lower latency).
+  - **`Recal`** — re-runs the port phase scan if you switch USB ports.
+  - **`Check 3s`** — runs a 3-second live swipe check using the receiver's hardware missed-microframe detector and reports whether your selected margin has **`0 slips`** or recommends stepping up a tier if `Ultra 10` is too tight.
+
+- **Wireless Sync Recovery** (`Smooth` → `Balanced` → `Fast` → `Turbo`)  
   Controls how quickly the mouse pulls its wireless timing back into alignment after waking from sleep or hitting brief wireless interference.
   - **`Smooth`** — ultra-gentle corrections so noisy wireless spikes never cause cursor wobble.
   - **`Balanced`** *(Default)* — quick lock-on with steady tracking.
-  - **`Fast`** — snaps back into sync as quickly as possible after wake or brief signal drops.
+  - **`Fast`** — snaps back into sync quickly after wake or brief signal drops.
+  - **`Turbo`** — fastest 1:2 phase lock-in (`~3 ms` recovery).
 
 - **Shutter Speed** (`Standard` → `Fast`)  
   Controls how rapidly the optical sensor captures surface frames.
@@ -91,6 +98,12 @@ Every multi-step control in PureSync follows one consistent rule from **left to 
   Toggles the optical sensor's built-in hardware MotionSync alignment across any mode (`Raw`, `Locked`, or `Free`).
   - **`Off`** *(Default)* — zero added delay; raw sensor output. *(Recommended in **`Locked`** mode, which already aligns frames 1:1 with each USB poll.)*
   - **`On`** — smooths out tiny micro-timing unevennesses in cursor motion at the cost of a small half-frame alignment delay (smallest when paired with **`Free`** + **`Fast`** at 20K FPS).
+
+- **Low-Latency RF** (`Off` / `On`)  
+  Aligns wireless sensor readout right before the radio transmits across **`1000` / `2000` / `4000` / `8000 Hz`** wireless polling (`~100 µs` lower wireless sensor-to-RF delay at 8K, and tight `30 µs` pre-TX alignment at 1K–4K).
+
+- **Fast Click Scan (8K)** (`Off` / `On`)  
+  Drives the Omron optical click switches at a phase-locked **`8,000 Hz`** across all polling rates (`1000`–`8000 Hz` wireless & wired) timed right before each packet is sent — replacing stock wireless firmware's slower unsynchronized `6,667 Hz` (8K) / `3,333 Hz` (4K–2K) / `1,000 Hz` (1K) click scan while using a lower **`28.8%`** IR-LED duty cycle than stock (`33.3%`).
 
 ### 3. Sensor & Link Controls *(Bottom-Left Column)*
 
@@ -231,7 +244,7 @@ No software preset can outrun bad USB or wireless physics — these four habits 
 
 ## Running and Building Locally From Source
 
-`puresync-app/` is a standalone Electron + WebHID application (`886 × 792`) with zero runtime npm dependencies beyond Electron itself.
+`puresync-app/` is a standalone Electron + WebHID application (`886 × 876`) with zero runtime npm dependencies beyond Electron itself.
 
 ```powershell
 cd puresync-app

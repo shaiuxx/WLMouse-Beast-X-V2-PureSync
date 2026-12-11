@@ -747,8 +747,10 @@ export function encodeConfigureSensorLock(
     noSmooth5050 = false, // 0x0D:0x4F = 0x00 (0-frame >= 5050 DPI)
     noDownshift = false, // 0x05:0x44 = 0x44 + 0x00:0x4E..52 = 0xA40F (42,000 DPI native ceiling)
     rxAckPll = false, // Synchronized wireless ACK timing lock
-    ackFirstTryOnly = true, // Round 5: reject retransmitted/duplicate RF ACKs ([0x2000F0B9] != 0)
-    ackGainMode = 0, // Round 5: 0 = 1:8 Balanced (default), 1 = 1:4 Fast, 2 = 1:16 Gentle
+    ackFirstTryOnly = true, // Reject retransmitted/duplicate RF ACKs
+    ackGainMode = 0, // 0 = 1:8 Balanced (default), 1 = 1:4 Fast, 2 = 1:16 Gentle, 3 = 1:2 Turbo
+    lowLatRf = false, // Runtime-toggleable Low-Latency RF wireless alignment (1K-8K wireless)
+    fastClick = false, // Runtime-toggleable phase-locked 8K optical click scan
     fixedFpsLock = false, // bit6 (0x40): 0x00:0x40 = 0x03 (HyperMode fixed FPS) vs 0x83 (dynamic FPS)
     paw0653 = 0, // Optional PAW 0x06:0x53 divider (1..255; sends len=18 when custom or paw0654 != 0x0E)
     paw0654 = 0x0e, // Optional PAW 0x06:0x54 dynamic FPS floor (0x0E=8K stock, 0x08=4K, 0x04=1K)
@@ -764,16 +766,18 @@ export function encodeConfigureSensorLock(
     (idleStream ? 0x01 : 0x00) |
     (idleSyncLocked ? 0x02 : 0x00) |
     (noSkip ? 0x04 : 0x00) |
+    (lowLatRf ? 0x08 : 0x00) |
     divBits |
     (lm << 6);
-  const gainBits = (ackGainMode === 1 ? 1 : ackGainMode === 2 ? 2 : 0) << 4;
+  const gainBits = (ackGainMode >= 0 && ackGainMode <= 3 ? ackGainMode & 0x03 : 0) << 4;
   const rawFlags =
     (noSmooth5050 ? 0x01 : 0x00) |
     (noDownshift ? 0x02 : 0x00) |
     (rxAckPll ? 0x04 : 0x00) |
     (ackFirstTryOnly ? 0x00 : 0x08) |
     gainBits |
-    (fixedFpsLock ? 0x40 : 0x00);
+    (fixedFpsLock ? 0x40 : 0x00) |
+    (fastClick ? 0x80 : 0x00);
   const p53 = Number(paw0653) & 0xff;
   const p54 = paw0654 !== undefined && paw0654 !== null ? Number(paw0654) & 0xff : 0x0e;
   const nonLegacyDiv = trigMode > 0 && trigMode < 3 && ![1, 2, 3, 6].includes(effDiv);
@@ -878,11 +882,16 @@ export function decodeNoSkipStats(resp) {
   const hasFinePaw = resp[off + 3] >= 38 && resp.length >= off + 42;
   const paw0653 = hasFinePaw ? resp[off + 40] : 0;
   const paw0654 = hasFinePaw ? resp[off + 41] : 0x0e;
+  const byte34 = resp[off + 3] >= 31 && resp.length >= off + 35 ? resp[off + 34] : 0;
   return {
     supported: true,
     noSkip: resp[off + 8] === 1,
     backupDiv: resp[off + 9] >= 1 && resp[off + 9] <= 255 ? resp[off + 9] : 3,
-    landingMode: resp[off + 3] >= 31 && resp.length >= off + 35 ? resp[off + 34] & 0x03 : 0,
+    landingMode: byte34 & 0x03,
+    lowLatRfEn: Boolean(byte34 & 0x04),
+    lowLatRfActive: Boolean(byte34 & 0x08),
+    fastClickEn: Boolean(byte34 & 0x10),
+    fastClickActive: Boolean(byte34 & 0x20),
     hasRawFlags,
     rawFlags,
     noSmooth5050: Boolean(rawFlags & 0x01),
@@ -984,6 +993,15 @@ export function decodeDonglePureSyncTelemetry(resp) {
   const clickBarrierActive = Boolean(rxTuneEcho & 0x08);
   const clickBarriers = hasR5Ext ? resp[off + 47] : 0;
   const lateAckSkips = hasR5Ext ? dv.getUint16(48, true) : 0;
+  const hasTinExt = resp[off + 3] >= 46 && resp.length >= off + 52;
+  const rawTinUs = hasTinExt ? resp[off + 50] : 0xff;
+  const tinFlags = hasTinExt ? resp[off + 51] : 0;
+  const hostTinUs = rawTinUs <= 124 ? rawTinUs : null;
+  const autoTinEn = Boolean(tinFlags & 0x01);
+  const tinLocked = Boolean(tinFlags & 0x02) && hostTinUs !== null;
+  const tinMarginUs = hasTinExt ? (tinFlags >> 2) & 0x3f : 16;
+  const hasMarginExt = resp[off + 3] >= 48 && resp.length >= off + 54;
+  const epBusyDefers = hasMarginExt ? dv.getUint16(52, true) : 0;
 
   const hasSpan = minPhaseUs <= 124 && maxPhaseUs <= 124 && maxPhaseUs >= minPhaseUs && phaseSamples > 0;
   return {
@@ -1023,6 +1041,13 @@ export function decodeDonglePureSyncTelemetry(resp) {
     clickBarrierActive,
     clickBarriers,
     lateAckSkips,
+    hasTinExt,
+    hostTinUs,
+    autoTinEn,
+    tinLocked,
+    tinMarginUs,
+    hasMarginExt,
+    epBusyDefers,
   };
 }
 
@@ -1035,18 +1060,27 @@ export function encodeConfigureDonglePureSync({
   cc0Us = 62,
   resetMinMax = false,
   resetCounters = false,
-  maxMotDepth = 3, // Round 5b: 3 = Elastic 375 us (~30 us locked steady-state, 9.0/10 winner), 2 = 250 us, 1 = Zero-Queue
-  cleanAckFilter = true, // Round 5: true = filter wide-listen/late T10_CC5 > 48 us (default)
+  maxMotDepth = 3, // 3 = Steady (375 us), 2 = Balanced (250 us), 1 = Instant (Zero-Queue)
+  cleanAckFilter = true, // Filter late wide-listen recovery packets from phase tracking
+  autoTin = false, // Hardware Auto-T_IN host USB phase lock: target_us = (T_IN - margin) mod 125
+  tinMarginMode = 0, // 0 = 16 us Opt, 1 = 12 us Turbo, 2 = 22 us Safe, 3 = 10 us Ultra
+  recalTin = false, // Trigger fresh hardware T_IN port phase scan
 } = {}) {
   const featFlags =
     (featUsofPrio ? 0x01 : 0x00) |
     (featDirectEp1 ? 0x02 : 0x00) |
     (featAckSync ? 0x04 : 0x00);
-  const clampedTarget = Math.max(18, Math.min(60, Math.round(Number(targetUs) || 32)));
+  const clampedTarget = Math.max(1, Math.min(124, Math.round(Number(targetUs) || 32)));
   const clampedCc0 = Math.max(40, Math.min(82, Math.round(Number(cc0Us) || 62)));
   const resetFlags = (resetMinMax ? 0x01 : 0x00) | (resetCounters ? 0x02 : 0x00);
   const depthSel = maxMotDepth === 3 ? 2 : maxMotDepth === 2 ? 1 : 0;
-  const rxTuneFlags = (depthSel & 0x03) | (cleanAckFilter ? 0x00 : 0x04);
+  const mSel = tinMarginMode >= 0 && tinMarginMode <= 3 ? tinMarginMode & 0x03 : 0;
+  const rxTuneFlags =
+    (depthSel & 0x03) |
+    (cleanAckFilter ? 0x00 : 0x04) |
+    (autoTin ? 0x08 : 0x00) |
+    (mSel << 4) |
+    (recalTin ? 0x40 : 0x00);
   return buildCommandPacket({
     target: DeviceTarget.Dongle,
     len: 8,
@@ -1058,7 +1092,7 @@ export function encodeConfigureDonglePureSync({
       clampedTarget & 0xff,
       clampedCc0 & 0xff,
       resetFlags & 0x03,
-      rxTuneFlags & 0x07,
+      rxTuneFlags & 0x7f,
     ],
   });
 }

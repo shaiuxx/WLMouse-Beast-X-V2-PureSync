@@ -579,6 +579,8 @@ export class WLMouseHidTransport {
     rxAckPll = false,
     ackFirstTryOnly = true,
     ackGainMode = 0,
+    lowLatRf = false,
+    fastClick = false,
     q16RatioMode = 0, // 0 = 5/6 Exact 20K (54613), 1 = 7/8 Gentle (57344), 2 = 11/12 Light (60075)
     fixedFpsLock = false, // 0x00:0x40 = 0x03 (Fixed FPS) vs 0x83 (Dynamic variable FPS)
     paw0654 = null, // Optional PAW 0x06:0x54 floor override (0x0E=8K stock, 0x08=4K, 0x04=1K)
@@ -643,6 +645,8 @@ export class WLMouseHidTransport {
         rxAckPll: Boolean(rxAckPll),
         ackFirstTryOnly: Boolean(ackFirstTryOnly),
         ackGainMode,
+        lowLatRf: Boolean(lowLatRf),
+        fastClick: Boolean(fastClick),
         fixedFpsLock: Boolean(fixedFpsLock),
         paw0653: fine0653,
         paw0654: fine0654,
@@ -705,6 +709,9 @@ export class WLMouseHidTransport {
           noSmooth5050: Boolean(noSmooth5050),
           noDownshift: Boolean(noDownshift),
           rxAckPll: Boolean(rxAckPll),
+          ackGainMode,
+          lowLatRf: Boolean(lowLatRf),
+          fastClick: Boolean(fastClick),
           fixedFpsLock: Boolean(fixedFpsLock),
           paw0653: fine0653,
           paw0654: fine0654,
@@ -745,6 +752,9 @@ export class WLMouseHidTransport {
         noSmooth5050: Boolean(noSmooth5050),
         noDownshift: Boolean(noDownshift),
         rxAckPll: Boolean(rxAckPll),
+        ackGainMode,
+        lowLatRf: Boolean(lowLatRf),
+        fastClick: Boolean(fastClick),
         paw0653: fine0653,
         paw0654: fine0654,
       });
@@ -781,6 +791,7 @@ export class WLMouseHidTransport {
       noSmooth5050: Boolean(noSmooth5050),
       noDownshift: Boolean(noDownshift),
       rxAckPll: Boolean(rxAckPll),
+      fastClick: Boolean(fastClick),
     });
     await this._applyRawPawTweaks({ wantMsync: Boolean(info0.userMsync), noSmooth5050, noDownshift });
     return tel;
