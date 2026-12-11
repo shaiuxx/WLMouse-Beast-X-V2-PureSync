@@ -1,6 +1,6 @@
 {
   "name": "puresync",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "PureSync \u2014 Precision Pipeline & Firmware Flasher for WLMouse Beast X V2",
   "type": "module",
   "main": "electron/main.js",

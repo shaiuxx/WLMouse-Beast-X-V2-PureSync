@@ -6,8 +6,15 @@ contextBridge.exposeInMainWorld("pureSyncNative", {
   openGithub: (url) => ipcRenderer.invoke("puresync:open-github", url),
   checkForUpdates: () => ipcRenderer.invoke("puresync:check-update"),
   authorizeWlHid: () => ipcRenderer.invoke("puresync:authorize-hid"),
+  loadPrefs: () => ipcRenderer.invoke("puresync:load-prefs"),
+  savePrefs: (prefs) => ipcRenderer.invoke("puresync:save-prefs", prefs),
   minimize: () => ipcRenderer.send("puresync:win-minimize"),
   close: () => ipcRenderer.send("puresync:win-close"),
+  onPowerResume: (cb) => {
+    const handler = (_ev, payload) => cb(payload);
+    ipcRenderer.on("power-resume", handler);
+    return () => ipcRenderer.removeListener("power-resume", handler);
+  },
   onVisibilityChange: (cb) => {
     const handler = (_ev, payload) => cb(payload);
     ipcRenderer.on("window-visibility", handler);

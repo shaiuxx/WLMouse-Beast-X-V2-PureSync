@@ -190,9 +190,11 @@ const state = {
   usofSync: true,
   idleSyncLocked: true,
   noSkip: false,
-  autoConnect: false,
+  autoConnect: true,
+  hasSavedPrefs: false,
+  mouseAsleep: false,
   autoCheckUpdates: true,
-  appVersion: "1.0.2",
+  appVersion: "1.0.3",
   repoUrl: "https://github.com/shaiuxx/WLMouse-Beast-X-V2-PureSync",
   releasesUrl: "https://github.com/shaiuxx/WLMouse-Beast-X-V2-PureSync/releases",
   updateChecking: false,
@@ -250,139 +252,173 @@ const state = {
   lastDglTel: null,
 };
 
+function applyPrefsObject(saved) {
+  if (!saved || typeof saved !== "object" || Object.keys(saved).length === 0) return false;
+  state.hasSavedPrefs = true;
+  state.autoConnect = true;
+  if (typeof saved.autoCheckUpdates === "boolean") state.autoCheckUpdates = saved.autoCheckUpdates;
+  if (typeof saved.desiredMasterOn === "boolean") {
+    state.desiredMasterOn = saved.desiredMasterOn;
+  }
+  if (typeof saved.syncMode === "string" && VALID_MODES.has(saved.syncMode)) state.syncMode = saved.syncMode;
+  if (typeof saved.idleStream === "boolean") state.idleStream = saved.idleStream;
+  if ([0, 1, 2].includes(saved.landingMode)) state.landingMode = saved.landingMode;
+  if (typeof saved.noSmooth5050 === "boolean") state.noSmooth5050 = saved.noSmooth5050;
+  if (typeof saved.noDownshift === "boolean") state.noDownshift = saved.noDownshift;
+  if (typeof saved.manualTiming === "boolean") state.manualTiming = saved.manualTiming;
+  if (typeof saved.usofPhaseUs === "number") state.usofPhaseUs = Math.max(20, Math.min(36, saved.usofPhaseUs));
+  if (typeof saved.leadAuto === "boolean") state.leadAuto = saved.leadAuto;
+  if (state.leadAuto) {
+    state.leadUs = 60;
+  } else if (typeof saved.leadUs === "number") {
+    state.leadUs = Math.max(30, Math.min(80, saved.leadUs));
+  }
+  state.backupDiv =
+    saved.bdivRev === 4 && typeof saved.backupDiv === "number" && saved.backupDiv >= 1 && saved.backupDiv <= 255
+      ? Math.round(saved.backupDiv)
+      : saved.bdivRev === 3 && [1, 2, 3, 4, 6].includes(saved.backupDiv)
+        ? saved.backupDiv
+        : 2;
+  if (typeof saved.fixedFpsLock === "boolean") state.fixedFpsLock = saved.fixedFpsLock;
+  if (typeof saved.paw0654Floor === "number" && saved.paw0654Floor >= 0 && saved.paw0654Floor <= 255) {
+    state.paw0654Override = Math.round(saved.paw0654Floor);
+  }
+  if (typeof saved.usofSync === "boolean") state.usofSync = saved.usofSync;
+  if (typeof saved.idleSyncLocked === "boolean") state.idleSyncLocked = saved.idleSyncLocked;
+  state.noSkip = false;
+  if (saved.reg0d48 === 0xfc || saved.reg0d48 === 0xfd) state.reg0d48 = saved.reg0d48;
+  if ([0x00, 0x80, 0x81, 0x82].includes(saved.reg0d4f)) {
+    state.reg0d4f = saved.reg0d4f;
+    state.noSmooth5050 = saved.reg0d4f === 0x00;
+  } else {
+    state.reg0d4f = state.noSmooth5050 ? 0x00 : 0x80;
+  }
+  if ([0x00, 0x20, 0x3f].includes(saved.deadzoneByte)) state.deadzoneByte = saved.deadzoneByte;
+  if (state.syncMode === "puresync-msync") {
+    state.syncMode = "sensorlock-20k";
+    state.reg0d48 = 0xfd;
+  } else if (state.syncMode === "native-8k-msync") {
+    state.syncMode = "native-8k";
+    state.reg0d48 = 0xfd;
+  }
+  if (state.syncMode === "shutter-lock") {
+    state.backupDiv = 2;
+    state.fixedFpsLock = false;
+    state.paw0654Override = 0x0e;
+  } else if (state.syncMode === "sensorlock-20k" || state.syncMode === "puresync-raw") {
+    state.backupDiv = 1;
+    state.fixedFpsLock = true;
+    state.paw0654Override = 0x14;
+  } else if (state.syncMode === "native-8k") {
+    state.fixedFpsLock = true;
+    state.paw0654Override = Math.max(1, Math.min(20, Math.floor(pawDivToTiming(state.backupDiv).fps / 1000)));
+  }
+  if (typeof saved.dglMonitor === "boolean") state.dglMonitor = saved.dglMonitor;
+  if (typeof saved.dglFeatPrio === "boolean") state.dglFeatPrio = saved.dglFeatPrio;
+  if (typeof saved.dglFeatDirectEp1 === "boolean") state.dglFeatDirectEp1 = saved.dglFeatDirectEp1;
+  if (typeof saved.dglFeatAckSync === "boolean") state.dglFeatAckSync = saved.dglFeatAckSync;
+  if (typeof saved.dglTargetUs === "number") {
+    const t = Math.round(saved.dglTargetUs);
+    state.dglTargetUs = t >= 18 && t <= 60 ? t : 36;
+  }
+  if (typeof saved.dglCc0Us === "number") {
+    const c = Math.round(saved.dglCc0Us);
+    state.dglCc0Us = c >= 40 && c <= 82 ? c : 68;
+  }
+  if (typeof saved.rxAckPll === "boolean") state.rxAckPll = saved.rxAckPll;
+  if ([1, 2, 3].includes(saved.dglMaxMotDepth)) state.dglMaxMotDepth = saved.dglMaxMotDepth;
+  if (typeof saved.dglCleanAck === "boolean") state.dglCleanAck = saved.dglCleanAck;
+  if (saved.r5bAckRev === 1 && typeof saved.ackFirstTryOnly === "boolean") {
+    state.ackFirstTryOnly = saved.ackFirstTryOnly;
+  } else {
+    state.ackFirstTryOnly = true;
+  }
+  if ([0, 1, 2].includes(saved.ackGainMode)) state.ackGainMode = saved.ackGainMode;
+  if ([0, 1, 2].includes(saved.q16RatioMode)) state.q16RatioMode = saved.q16RatioMode;
+  return true;
+}
+
 function loadPrefs() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    if (typeof saved.autoConnect === "boolean") state.autoConnect = saved.autoConnect;
-    if (typeof saved.autoCheckUpdates === "boolean") state.autoCheckUpdates = saved.autoCheckUpdates;
-    // PureSync starts OFF by default unless user explicitly enabled Auto-Restore + left PureSync ON
-    if (state.autoConnect && typeof saved.desiredMasterOn === "boolean") {
-      state.desiredMasterOn = saved.desiredMasterOn;
-    } else {
-      state.desiredMasterOn = false;
-    }
-    if (typeof saved.syncMode === "string" && VALID_MODES.has(saved.syncMode)) state.syncMode = saved.syncMode;
-    if (typeof saved.idleStream === "boolean") state.idleStream = saved.idleStream;
-    if ([0, 1, 2].includes(saved.landingMode)) state.landingMode = saved.landingMode;
-    if (typeof saved.noSmooth5050 === "boolean") state.noSmooth5050 = saved.noSmooth5050;
-    if (typeof saved.noDownshift === "boolean") state.noDownshift = saved.noDownshift;
-    if (typeof saved.manualTiming === "boolean") state.manualTiming = saved.manualTiming;
-    if (typeof saved.usofPhaseUs === "number") state.usofPhaseUs = Math.max(20, Math.min(36, saved.usofPhaseUs));
-    if (typeof saved.leadAuto === "boolean") state.leadAuto = saved.leadAuto;
-    if (state.leadAuto) {
-      state.leadUs = 60;
-    } else if (typeof saved.leadUs === "number") {
-      state.leadUs = Math.max(30, Math.min(80, saved.leadUs));
-    }
-    state.backupDiv =
-      saved.bdivRev === 4 && typeof saved.backupDiv === "number" && saved.backupDiv >= 1 && saved.backupDiv <= 255
-        ? Math.round(saved.backupDiv)
-        : saved.bdivRev === 3 && [1, 2, 3, 4, 6].includes(saved.backupDiv)
-          ? saved.backupDiv
-          : 2;
-    if (typeof saved.fixedFpsLock === "boolean") state.fixedFpsLock = saved.fixedFpsLock;
-    if (typeof saved.paw0654Floor === "number" && saved.paw0654Floor >= 0 && saved.paw0654Floor <= 255) {
-      state.paw0654Override = Math.round(saved.paw0654Floor);
-    }
-    if (typeof saved.usofSync === "boolean") state.usofSync = saved.usofSync;
-    if (typeof saved.idleSyncLocked === "boolean") state.idleSyncLocked = saved.idleSyncLocked;
-    state.noSkip = false;
-    if (saved.reg0d48 === 0xfc || saved.reg0d48 === 0xfd) state.reg0d48 = saved.reg0d48;
-    if ([0x00, 0x80, 0x81, 0x82].includes(saved.reg0d4f)) {
-      state.reg0d4f = saved.reg0d4f;
-      state.noSmooth5050 = saved.reg0d4f === 0x00;
-    } else {
-      state.reg0d4f = state.noSmooth5050 ? 0x00 : 0x80;
-    }
-    if ([0x00, 0x20, 0x3f].includes(saved.deadzoneByte)) state.deadzoneByte = saved.deadzoneByte;
-    if (state.syncMode === "puresync-msync") {
-      state.syncMode = "sensorlock-20k";
-      state.reg0d48 = 0xfd;
-    } else if (state.syncMode === "native-8k-msync") {
-      state.syncMode = "native-8k";
-      state.reg0d48 = 0xfd;
-    }
-    if (state.syncMode === "shutter-lock") {
-      state.backupDiv = 2;
-      state.fixedFpsLock = false;
-      state.paw0654Override = 0x0e;
-    } else if (state.syncMode === "sensorlock-20k" || state.syncMode === "puresync-raw") {
-      state.backupDiv = 1;
-      state.fixedFpsLock = true;
-      state.paw0654Override = 0x14;
-    } else if (state.syncMode === "native-8k") {
-      state.fixedFpsLock = true;
-      state.paw0654Override = Math.max(1, Math.min(20, Math.floor(pawDivToTiming(state.backupDiv).fps / 1000)));
-    }
-    if (typeof saved.dglMonitor === "boolean") state.dglMonitor = saved.dglMonitor;
-    if (typeof saved.dglFeatPrio === "boolean") state.dglFeatPrio = saved.dglFeatPrio;
-    if (typeof saved.dglFeatDirectEp1 === "boolean") state.dglFeatDirectEp1 = saved.dglFeatDirectEp1;
-    if (typeof saved.dglFeatAckSync === "boolean") state.dglFeatAckSync = saved.dglFeatAckSync;
-    if (typeof saved.dglTargetUs === "number") {
-      const t = Math.round(saved.dglTargetUs);
-      state.dglTargetUs = t >= 18 && t <= 60 ? t : 36;
-    }
-    if (typeof saved.dglCc0Us === "number") {
-      const c = Math.round(saved.dglCc0Us);
-      state.dglCc0Us = c >= 40 && c <= 82 ? c : 68;
-    }
-    if (typeof saved.rxAckPll === "boolean") state.rxAckPll = saved.rxAckPll;
-    if ([1, 2, 3].includes(saved.dglMaxMotDepth)) state.dglMaxMotDepth = saved.dglMaxMotDepth;
-    if (typeof saved.dglCleanAck === "boolean") state.dglCleanAck = saved.dglCleanAck;
-    if (saved.r5bAckRev === 1 && typeof saved.ackFirstTryOnly === "boolean") {
-      state.ackFirstTryOnly = saved.ackFirstTryOnly;
-    } else {
-      state.ackFirstTryOnly = true;
-    }
-    if ([0, 1, 2].includes(saved.ackGainMode)) state.ackGainMode = saved.ackGainMode;
-    if ([0, 1, 2].includes(saved.q16RatioMode)) state.q16RatioMode = saved.q16RatioMode;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    return applyPrefsObject(JSON.parse(raw));
   } catch {
-    // ignore corrupt storage
+    return false;
   }
 }
 
-function savePrefs() {
+async function loadPrefsFromDisk() {
+  let loadedDisk = false;
   try {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        desiredMasterOn: state.desiredMasterOn,
-        syncMode: state.syncMode,
-        idleStream: state.idleStream,
-        landingMode: state.landingMode,
-        noSmooth5050: state.noSmooth5050,
-        noDownshift: state.noDownshift,
-        autoConnect: state.autoConnect,
-        autoCheckUpdates: state.autoCheckUpdates,
-        manualTiming: state.manualTiming,
-        usofPhaseUs: state.usofPhaseUs,
-        leadAuto: state.leadAuto,
-        leadUs: state.leadUs,
-        backupDiv: state.backupDiv,
-        fixedFpsLock: state.fixedFpsLock,
-        paw0654Floor: state.paw0654Override,
-        usofSync: state.usofSync,
-        idleSyncLocked: state.idleSyncLocked,
-        noSkip: false,
-        reg0d48: state.reg0d48,
-        reg0d4f: state.reg0d4f,
-        deadzoneByte: state.deadzoneByte,
-        bdivRev: 4,
-        r5bAckRev: 1,
-        dglMonitor: state.dglMonitor,
-        dglFeatPrio: state.dglFeatPrio,
-        dglFeatDirectEp1: state.dglFeatDirectEp1,
-        dglFeatAckSync: state.dglFeatAckSync,
-        dglTargetUs: state.dglTargetUs,
-        dglCc0Us: state.dglCc0Us,
-        dglMaxMotDepth: state.dglMaxMotDepth,
-        dglCleanAck: state.dglCleanAck,
-        rxAckPll: state.rxAckPll,
-        ackFirstTryOnly: state.ackFirstTryOnly,
-        ackGainMode: state.ackGainMode,
-        q16RatioMode: state.q16RatioMode,
-      })
-    );
+    const disk = await window.pureSyncNative?.loadPrefs?.();
+    if (disk && typeof disk === "object" && Object.keys(disk).length > 0) {
+      loadedDisk = applyPrefsObject(disk);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(disk));
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore
+  }
+  if (!loadedDisk) {
+    const loadedLocal = loadPrefs();
+    if (loadedLocal) savePrefs();
+  }
+}
+
+function buildPrefsPayload() {
+  return {
+    desiredMasterOn: state.desiredMasterOn,
+    syncMode: state.syncMode,
+    idleStream: state.idleStream,
+    landingMode: state.landingMode,
+    noSmooth5050: state.noSmooth5050,
+    noDownshift: state.noDownshift,
+    autoConnect: state.autoConnect,
+    autoCheckUpdates: state.autoCheckUpdates,
+    manualTiming: state.manualTiming,
+    usofPhaseUs: state.usofPhaseUs,
+    leadAuto: state.leadAuto,
+    leadUs: state.leadUs,
+    backupDiv: state.backupDiv,
+    fixedFpsLock: state.fixedFpsLock,
+    paw0654Floor: state.paw0654Override,
+    usofSync: state.usofSync,
+    idleSyncLocked: state.idleSyncLocked,
+    noSkip: false,
+    reg0d48: state.reg0d48,
+    reg0d4f: state.reg0d4f,
+    deadzoneByte: state.deadzoneByte,
+    bdivRev: 4,
+    r5bAckRev: 1,
+    dglMonitor: state.dglMonitor,
+    dglFeatPrio: state.dglFeatPrio,
+    dglFeatDirectEp1: state.dglFeatDirectEp1,
+    dglFeatAckSync: state.dglFeatAckSync,
+    dglTargetUs: state.dglTargetUs,
+    dglCc0Us: state.dglCc0Us,
+    dglMaxMotDepth: state.dglMaxMotDepth,
+    dglCleanAck: state.dglCleanAck,
+    rxAckPll: state.rxAckPll,
+    ackFirstTryOnly: state.ackFirstTryOnly,
+    ackGainMode: state.ackGainMode,
+    q16RatioMode: state.q16RatioMode,
+  };
+}
+
+function savePrefs() {
+  const payload = buildPrefsPayload();
+  state.hasSavedPrefs = true;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore
+  }
+  try {
+    window.pureSyncNative?.savePrefs?.(payload)?.catch?.(() => {});
   } catch {
     // ignore
   }
@@ -644,8 +680,23 @@ async function syncDonglePureSyncFromTransport(dglTr, { applyAuto = false, syncU
   state.dglSupported = true;
   state.dglFwLabel = lbl || "0.0.15.0-PureSync RX";
 
-  if (applyAuto && state.autoConnect && state.desiredMasterOn && !dglTel.enabled && wantDongleEnable()) {
-    loadPrefs();
+  const dglDrifted =
+    dglTel.enabled &&
+    state.hasSavedPrefs &&
+    (dglTel.maxMotDepth !== state.dglMaxMotDepth ||
+      dglTel.targetUs !== state.dglTargetUs ||
+      (dglTel.featUsofPrio && dglTel.cc0Us !== state.dglCc0Us) ||
+      Boolean(dglTel.featUsofPrio) !== Boolean(state.dglFeatPrio) ||
+      Boolean(dglTel.featDirectEp1) !== Boolean(state.dglFeatDirectEp1) ||
+      Boolean(dglTel.featAckSync) !== Boolean(state.dglFeatAckSync));
+
+  if (
+    applyAuto &&
+    state.autoConnect &&
+    state.desiredMasterOn &&
+    wantDongleEnable() &&
+    (!dglTel.enabled || dglDrifted)
+  ) {
     const en = wantDongleEnable();
     const restored = await dglTr
       .configureDonglePureSync({
@@ -664,8 +715,9 @@ async function syncDonglePureSyncFromTransport(dglTr, { applyAuto = false, syncU
   }
 
   state.lastDglTel = dglTel;
-  // Sync live RX layer settings when active on receiver; preserve preloaded defaults when cold-booted (!enabled)
-  if (syncUiFromHw && dglTel.enabled) {
+  // Sync live RX layer settings when active on receiver (manual Sync, or first launch with no saved prefs yet);
+  // never overwrite saved user preferences when receiver is cold-booted (!enabled).
+  if ((syncUiFromHw || !state.hasSavedPrefs) && dglTel.enabled) {
     state.dglMonitor = Boolean(dglTel.enabled);
     state.dglFeatPrio = Boolean(dglTel.featUsofPrio);
     state.dglFeatDirectEp1 = Boolean(dglTel.featDirectEp1);
@@ -673,7 +725,7 @@ async function syncDonglePureSyncFromTransport(dglTr, { applyAuto = false, syncU
     if (dglTel.targetUs >= 15 && dglTel.targetUs <= 90) state.dglTargetUs = dglTel.targetUs;
     if (dglTel.featUsofPrio && dglTel.cc0Us >= 35 && dglTel.cc0Us <= 105) state.dglCc0Us = dglTel.cc0Us;
     if ([1, 2, 3].includes(dglTel.maxMotDepth)) state.dglMaxMotDepth = dglTel.maxMotDepth;
-    if (typeof dglTel.cleanAckFilter === "boolean") state.dglCleanAck = dglTel.cleanAckFilter;
+    if (typeof dglTel.cleanAckOn === "boolean") state.dglCleanAck = dglTel.cleanAckOn;
   }
 }
 
@@ -795,6 +847,8 @@ async function acquireBestDevice({ promptIfEmpty = true } = {}) {
 }
 
 let connectInFlight = null;
+let wakeTimer1 = null;
+let wakeTimer2 = null;
 
 async function connectAndSync(opts = {}) {
   if (state.flashing) return;
@@ -888,9 +942,36 @@ async function _doConnectAndSync({ promptIfEmpty = true, applyAuto = false } = {
       } else if (ev.type === "sleepTime" && typeof ev.seconds === "number") {
         state.sleepSec = ev.seconds <= 0 ? 0 : ev.seconds;
         renderPerfCard();
-      } else if (ev.type === "link" && ev.connected && !state.flashing) {
-        // Mouse powered back on / re-linked to 8K receiver while EXE is open -> auto-restore PureSync!
-        setTimeout(() => refreshHardwareSnapshot({ applyAuto: true }), 350);
+      } else if (ev.type === "link" && !state.flashing) {
+        if (wakeTimer1) {
+          clearTimeout(wakeTimer1);
+          wakeTimer1 = null;
+        }
+        if (wakeTimer2) {
+          clearTimeout(wakeTimer2);
+          wakeTimer2 = null;
+        }
+        if (!ev.connected) {
+          state.mouseAsleep = true;
+        } else {
+          // Mouse woke from wireless sleep / re-linked to 8K receiver -> auto-restore PureSync & sensor regs!
+          state.mouseAsleep = false;
+          wakeTimer1 = setTimeout(() => {
+            wakeTimer1 = null;
+            refreshHardwareSnapshot({ applyAuto: true });
+          }, 350);
+          wakeTimer2 = setTimeout(() => {
+            wakeTimer2 = null;
+            if (
+              !state.flashing &&
+              state.connected &&
+              !state.isWired &&
+              (state.mouseAsleep || (state.desiredMasterOn && !state.masterOn) || state.hasSavedPrefs)
+            ) {
+              refreshHardwareSnapshot({ applyAuto: true });
+            }
+          }, 1500);
+        }
       }
     });
 
@@ -918,6 +999,7 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
 
   const fwVer = await tr.getFirmwareVersion(DeviceTarget.Mouse).catch(() => "");
   if (!state.isWired && (!fwVer || fwVer === "0.0.0.0")) {
+    state.mouseAsleep = true;
     state.slkSupported = false;
     state.mouseClSupported = false;
     state.mouseRxAckLocked = false;
@@ -936,6 +1018,7 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
     );
     return;
   }
+  state.mouseAsleep = false;
   state.fwVersion = fwVer || "0.0.15.0";
   const bat = await tr.getBattery("normal").catch(() => null);
   if (bat && bat.percent > 0) state.battery = bat;
@@ -998,10 +1081,9 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
       return;
     }
 
-    // If mouse booted into cold-boot Stock Path (!slk.active) and autoConnect + desiredMasterOn are set,
-    // restore saved PureSync preferences BEFORE reading cold-boot zeros over state!
+    // If mouse woke from deep sleep / cold boot (!slk.active) and user left PureSync ON,
+    // immediately restore all saved Mouse & 8K Receiver settings before reading cold-boot defaults!
     if (applyAuto && state.autoConnect && state.desiredMasterOn && !slk.active) {
-      loadPrefs();
       state.masterOn = true;
       await applyPipelineConfig(
         `Connected · ${state.isWired ? "USB-C Wired" : "8K Wireless"} · PureSync Active`
@@ -1011,69 +1093,135 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
 
     const st85 = await tr.getNoSkipStats("normal").catch(() => ({ supported: false }));
     state.masterOn = Boolean(slk.active);
-    state.desiredMasterOn = state.masterOn;
     if (slk.active) {
-      if (slk.syncMode && VALID_MODES.has(slk.syncMode)) {
-        state.syncMode = slk.syncMode;
+      state.desiredMasterOn = true;
+      // If mouse stayed warm (light sleep) while 8K Receiver cold-booted (PC reboot), re-sync receiver!
+      if (applyAuto && state.dglSupported && wantDongleEnable() && !state.lastDglTel?.enabled) {
+        await applyDongleConfig("Receiver synced", { silent: true });
       }
-      state.idleStream = Boolean(slk.idleStream);
-      if (st85?.supported) {
-        if (st85.hasFinePaw && st85.paw0653 >= 1 && st85.paw0653 <= 255) {
-          state.paw0654Override = st85.paw0654 & 0xff;
-          if (slk.trigMode === 3 && st85.paw0653 !== 1) {
-            state.syncMode = "native-8k";
-            state.backupDiv = st85.paw0653;
-          } else if (slk.trigMode === 4 && st85.paw0653 !== 1) {
-            state.syncMode = "native-8k-msync";
-            state.backupDiv = st85.paw0653;
-          } else if (slk.trigMode === 2) {
-            state.backupDiv = st85.paw0653;
-          }
+
+      const preferSavedOnAuto = applyAuto && state.hasSavedPrefs;
+      if (!preferSavedOnAuto) {
+        if (slk.syncMode && VALID_MODES.has(slk.syncMode)) {
+          state.syncMode = slk.syncMode;
         }
-        state.landingMode = st85.landingMode ?? 1;
-        if (st85.hasRawFlags) {
-          state.noSmooth5050 = Boolean(st85.noSmooth5050);
-          state.noDownshift = Boolean(st85.noDownshift);
-          state.fixedFpsLock = Boolean(st85.fixedFpsLock);
-          state.mouseRxAckLocked = Boolean(st85.rxAckLocked);
-          if (state.mouseClSupported) {
-            state.rxAckPll = Boolean(st85.rxAckPll);
-            state.ackFirstTryOnly = Boolean(st85.ackFirstTryOnly);
-            if ([0, 1, 2].includes(st85.ackGainMode)) state.ackGainMode = st85.ackGainMode;
-          }
+        state.idleStream = Boolean(slk.idleStream);
+        if (slk.leadUs >= 30 && slk.leadUs <= 80) {
+          state.leadUs = slk.leadUs;
+          state.leadAuto = false;
         }
-        if (st85.hasR5Stats) state.mouseAckRetrySkips = st85.ackRetrySkips || 0;
+        if (slk.usofPhaseUs >= 20 && slk.usofPhaseUs <= 36) {
+          state.usofPhaseUs = slk.usofPhaseUs;
+        }
+        if (st85?.supported) {
+          if (st85.hasFinePaw && st85.paw0653 >= 1 && st85.paw0653 <= 255) {
+            state.paw0654Override = st85.paw0654 & 0xff;
+            if (slk.trigMode === 3 && st85.paw0653 !== 1) {
+              state.syncMode = "native-8k";
+              state.backupDiv = st85.paw0653;
+            } else if (slk.trigMode === 4 && st85.paw0653 !== 1) {
+              state.syncMode = "native-8k-msync";
+              state.backupDiv = st85.paw0653;
+            } else if (slk.trigMode === 2) {
+              state.backupDiv = st85.paw0653;
+            }
+          }
+          state.landingMode = st85.landingMode ?? 1;
+          if (st85.hasRawFlags) {
+            state.noSmooth5050 = Boolean(st85.noSmooth5050);
+            state.noDownshift = Boolean(st85.noDownshift);
+            state.fixedFpsLock = Boolean(st85.fixedFpsLock);
+            state.mouseRxAckLocked = Boolean(st85.rxAckLocked);
+            if (state.mouseClSupported) {
+              state.rxAckPll = Boolean(st85.rxAckPll);
+              state.ackFirstTryOnly = Boolean(st85.ackFirstTryOnly);
+              if ([0, 1, 2].includes(st85.ackGainMode)) state.ackGainMode = st85.ackGainMode;
+            }
+          }
+          if (st85.hasR5Stats) state.mouseAckRetrySkips = st85.ackRetrySkips || 0;
+        } else {
+          state.mouseRxAckLocked = false;
+        }
       } else {
-        state.mouseRxAckLocked = false;
+        if (st85?.hasRawFlags) state.mouseRxAckLocked = Boolean(st85.rxAckLocked);
+        if (st85?.hasR5Stats) state.mouseAckRetrySkips = st85.ackRetrySkips || 0;
+        // If mouse stayed active across wake/restart but drifted from saved gain/timing/flags, re-apply saved pipeline
+        const effLead = state.leadAuto ? (state.syncMode === "shutter-lock" ? 60 : 62) : state.leadUs;
+        const mouseDrifted =
+          (slk.leadUs >= 30 && slk.leadUs <= 80 && slk.leadUs !== effLead) ||
+          Boolean(slk.idleStream) !== Boolean(state.idleStream) ||
+          (st85?.supported && st85.landingMode !== state.landingMode) ||
+          (st85?.hasRawFlags &&
+            (Boolean(st85.noSmooth5050) !== Boolean(state.noSmooth5050) ||
+              Boolean(st85.noDownshift) !== Boolean(state.noDownshift) ||
+              (state.mouseClSupported && st85.ackGainMode !== state.ackGainMode)));
+        if (mouseDrifted) {
+          await applyPipelineConfig(
+            `Connected · ${state.isWired ? "USB-C Wired" : "8K Wireless"} · PureSync Active`
+          );
+          return;
+        }
       }
     } else {
-      // Mouse is on Stock Path (PureSync OFF): keep preloaded defaults intact until user toggles PureSync ON
+      // Mouse is on Stock Path (PureSync OFF): keep user's saved preferences intact!
+      state.desiredMasterOn = false;
       state.mouseRxAckLocked = false;
       if (st85?.hasR5Stats) state.mouseAckRetrySkips = st85.ackRetrySkips || 0;
     }
 
-    // Read live PAW3955HS registers when sensor is awake so UI reflects exact hardware state
+    // Read live PAW3955HS registers when sensor is awake.
+    // On wake/auto-connect, PAW3955HS power-cycles 0x06:0x6B (Rest Deadzone) back to 0x20 (Clean)
+    // and 0x0D:0x4F (Medium/Heavy smoothing) back to 0x80 (Light) — restore user's saved values
+    // instead of letting the sensor's wake default overwrite saved preferences!
     if (slk.sensorOk) {
       const r0d4f = await tr.readPawReg(0x0d, 0x4f, 1).catch(() => null);
       const r0d48 = await tr.readPawReg(0x0d, 0x48, 1).catch(() => null);
       const r0544 = await tr.readPawReg(0x05, 0x44, 1).catch(() => null);
       const r066b = await tr.readPawReg(0x06, 0x6b, 1).catch(() => null);
       const dpi4 = await tr.readPawReg(0x00, 0x48, 4).catch(() => null);
-      if (r0d4f) {
-        state.reg0d4f = r0d4f[0];
-        if (slk.active && !st85?.hasRawFlags) state.noSmooth5050 = r0d4f[0] === 0x00;
+      const preserveSavedRegs = (applyAuto && state.hasSavedPrefs) || !slk.active;
+
+      if (preserveSavedRegs) {
+        if (
+          applyAuto &&
+          state.hasSavedPrefs &&
+          [0x00, 0x20, 0x3f].includes(state.deadzoneByte) &&
+          r066b &&
+          r066b[0] !== state.deadzoneByte &&
+          (slk.active || state.deadzoneByte !== 0x20)
+        ) {
+          await tr.writePawReg(0x06, 0x6b, state.deadzoneByte).catch(() => {});
+        }
+        if (
+          applyAuto &&
+          slk.active &&
+          state.hasSavedPrefs &&
+          (state.reg0d4f === 0x81 || state.reg0d4f === 0x82) &&
+          r0d4f &&
+          r0d4f[0] !== state.reg0d4f
+        ) {
+          await tr.writePawReg(0x0d, 0x4f, state.reg0d4f).catch(() => {});
+          await tr.writePawReg(0x00, 0x47, 0x01).catch(() => {});
+        }
+      } else {
+        if (r0d4f) {
+          state.reg0d4f = r0d4f[0];
+          if (slk.active && !st85?.hasRawFlags) state.noSmooth5050 = r0d4f[0] === 0x00;
+        }
+        if (r0d48) state.reg0d48 = r0d48[0];
+        if (r0544 && slk.active && !st85?.hasRawFlags) {
+          state.noDownshift = (r0544[0] & 0x40) !== 0;
+        }
+        if (r066b && [0x00, 0x20, 0x3f].includes(r066b[0])) state.deadzoneByte = r066b[0];
       }
-      if (r0d48) state.reg0d48 = r0d48[0];
-      if (r0544 && slk.active && !st85?.hasRawFlags) {
-        state.noDownshift = (r0544[0] & 0x40) !== 0;
-      }
-      if (r066b) state.deadzoneByte = r066b[0];
       if (dpi4 && dpi4.length >= 4) {
         state.rawDpiX = (dpi4[0] | (dpi4[1] << 8)) + 1;
         state.rawDpiY = (dpi4[2] | (dpi4[3] << 8)) + 1;
       }
     }
-    savePrefs();
+    if (slk.active || !state.hasSavedPrefs) {
+      savePrefs();
+    }
   } else {
     state.fwLabel = `Stock v${state.fwVersion}`;
     state.mouseClSupported = false;
@@ -1411,7 +1559,13 @@ function renderPureSyncCards() {
     const timingPresetObj = TIMING_PRESETS[timingPresetKey];
     const timingLabel = timingPresetObj ? timingPresetObj.label : "Custom";
     if (psTag && psSub) {
-      if (!state.slkSupported && state.connected) {
+      if (state.mouseAsleep && state.connected && !state.isWired) {
+        psTag.textContent = "ASLEEP";
+        psTag.classList.remove("is-gold");
+        psSub.textContent = state.desiredMasterOn
+          ? "Mouse asleep · will restore PureSync on wake"
+          : "Mouse asleep · move mouse to wake";
+      } else if (!state.slkSupported && state.connected) {
         psTag.textContent = "STOCK FW";
         psTag.classList.remove("is-gold");
         psSub.textContent = "Flash PureSync Mouse & Receiver below to unlock";
@@ -1876,7 +2030,7 @@ async function commitActiveDpiValue(rawVal) {
 function bindEvents() {
   $("#btn-min")?.addEventListener("click", () => window.pureSyncNative?.minimize?.());
   $("#btn-close")?.addEventListener("click", () => window.pureSyncNative?.close?.());
-  $("#conn-pill")?.addEventListener("click", () => connectAndSync({ promptIfEmpty: true }));
+  $("#conn-pill")?.addEventListener("click", () => connectAndSync({ promptIfEmpty: true, applyAuto: true }));
   $("#btn-resync")?.addEventListener("click", () => refreshHardwareSnapshot());
 
   // Sensitivity (DPI) & Polling Rate (Hz)
@@ -2387,6 +2541,13 @@ function bindEvents() {
     state.hostWindowVisible = Boolean(visible);
     syncWindowVisibility();
   });
+  window.pureSyncNative?.onPowerResume?.(() => {
+    if (state.flashing) return;
+    setTimeout(() => {
+      if (state.connected) refreshHardwareSnapshot({ applyAuto: true });
+      else connectAndSync({ promptIfEmpty: false, applyAuto: true });
+    }, 1200);
+  });
   document.addEventListener("visibilitychange", syncWindowVisibility);
   window.__pureSyncSetHostVisible = (vis) => {
     state.hostWindowVisible = Boolean(vis);
@@ -2397,7 +2558,7 @@ function bindEvents() {
 // ---------- Bootstrap ----------
 
 async function init() {
-  loadPrefs();
+  await loadPrefsFromDisk();
   try {
     const info = await window.pureSyncNative?.getAppInfo?.();
     if (info) {
@@ -2423,11 +2584,15 @@ async function init() {
     }, 1500);
   }
 
-  // Passive background reconnect check (zero periodic wireless RF polling while connected)
+  // Passive background reconnect & wake-recovery check (zero wireless RF polling while awake & connected)
   state.bgTimer = setInterval(async () => {
     if (state.flashing) return;
     if (!state.connected) {
       await connectAndSync({ promptIfEmpty: false, applyAuto: true });
+      return;
+    }
+    if (!state.isWired && state.mouseAsleep) {
+      await refreshHardwareSnapshot({ applyAuto: true });
       return;
     }
     if (state.isWired && !state.receiverLiveConnected) {

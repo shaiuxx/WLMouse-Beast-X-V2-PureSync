@@ -4,7 +4,7 @@
  * Strictly permits WLMouse Beast X V2 (VID 0x36A7) ONLY.
  */
 
-const { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, nativeImage, powerMonitor, screen, shell, Tray } = require("electron");
 const fs = require("fs");
 const http = require("http");
 const https = require("https");
@@ -160,13 +160,22 @@ function startStaticServer() {
       }
     });
 
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    const preferredPort = 17856;
+    const onListening = () => {
       const addr = server.address();
       localServer = server;
       localBaseUrl = `http://127.0.0.1:${addr.port}/index.html`;
       resolve(localBaseUrl);
+    };
+    server.once("error", (err) => {
+      if (err && err.code === "EADDRINUSE") {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", onListening);
+      } else {
+        reject(err);
+      }
     });
+    server.listen(preferredPort, "127.0.0.1", onListening);
   });
 }
 
@@ -573,6 +582,37 @@ if (!gotLock) {
       }
     });
 
+    ipcMain.handle("puresync:load-prefs", () => {
+      try {
+        const fp = path.join(app.getPath("userData"), "puresync-prefs.json");
+        if (!fs.existsSync(fp)) return null;
+        const parsed = JSON.parse(fs.readFileSync(fp, "utf-8"));
+        return parsed && typeof parsed === "object" ? parsed : null;
+      } catch {
+        return null;
+      }
+    });
+
+    ipcMain.handle("puresync:save-prefs", (_ev, prefs) => {
+      try {
+        if (!prefs || typeof prefs !== "object") return false;
+        const dir = app.getPath("userData");
+        fs.mkdirSync(dir, { recursive: true });
+        const fp = path.join(dir, "puresync-prefs.json");
+        const tmp = `${fp}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(prefs, null, 2), "utf-8");
+        try {
+          fs.renameSync(tmp, fp);
+        } catch {
+          fs.writeFileSync(fp, JSON.stringify(prefs, null, 2), "utf-8");
+          fs.rmSync(tmp, { force: true });
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    });
+
     ipcMain.on("puresync:win-minimize", () => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
     });
@@ -584,6 +624,10 @@ if (!gotLock) {
       } else {
         hideToTray();
       }
+    });
+
+    powerMonitor.on("resume", () => {
+      sendToRenderer("power-resume", { ts: Date.now() });
     });
 
     const startUrl = await startStaticServer();
