@@ -603,13 +603,38 @@ export class WLMouseHidTransport {
       this._cachedSlkFwLabel = await this.getSensorLockFwLabel("high").catch(() => "");
     }
     const fwLbl = this._cachedSlkFwLabel;
-    const isPureSyncFw = /PureSync/i.test(String(fwLbl || ""));
+    const labelLooksPureSync = /PureSync/i.test(String(fwLbl || ""));
+    if (!labelLooksPureSync && this._cachedNativeSyncSupported === undefined) {
+      const stProbe = await this.getNoSkipStats("high").catch(() => null);
+      this._cachedNativeSyncSupported = Boolean(stProbe?.supported && (stProbe?.hasR5Stats || stProbe?.hasRawFlags));
+    }
+    const isPureSyncFw = Boolean(labelLooksPureSync || this._cachedNativeSyncSupported);
     const useNativeSync = nativeSync !== undefined ? Boolean(nativeSync) : isPureSyncFw;
 
     // PureSync FW (`op_cfg` in Flash Cave) atomically programs all PAW3955HS registers & hooks in
     // 1 single command (< 0.6 ms) without closing `0x07:0x40=0x41` across multi-packet wireless round-trips!
     if (isPureSyncFw && !opticalLock && !idleStream) {
       return this.configureSensorLock({ enable: false });
+    }
+    if (isPureSyncFw && !opticalLock && idleStream) {
+      return this.configureSensorLock({
+        enable: true,
+        usofSync: Boolean(idleSyncLocked),
+        periodUs,
+        leadUs: 65,
+        trigMode: 0,
+        trigBank: 0,
+        trigReg: 0,
+        trigValA: 0,
+        trigValB: 0,
+        usofPhaseUs,
+        idleStream: true,
+        idleSyncLocked: Boolean(idleSyncLocked),
+        noSkip: Boolean(noSkip),
+        landingMode: lm,
+        lowLatRf: Boolean(lowLatRf),
+        fastClick: Boolean(fastClick),
+      });
     }
     if (isPureSyncFw && opticalLock) {
       const isQ16 = syncMode === "sensorlock-20k";
@@ -653,6 +678,8 @@ export class WLMouseHidTransport {
       });
       if (wantMsync && trigMode !== 4) {
         await this.writePawReg(0x0d, 0x48, 0xfd).catch(() => {});
+      } else if (motionSync === false && trigMode !== 4) {
+        await this.writePawReg(0x0d, 0x48, 0xfc).catch(() => {});
       }
       return tel;
     }
@@ -1378,6 +1405,13 @@ export async function performBeastXV2DualBankFlash({
   enterPkt[6] = CmdCategory.Bootloader;
 
   if (dev.productId === 0xa857) {
+    try {
+      const disarmMousePkt = codec.encodeConfigureSensorLock(DeviceTarget.Mouse, { enable: false });
+      await dev.sendFeatureReport(0, disarmMousePkt);
+      await sleep(fastMode ? 2 : 35);
+    } catch {
+      // unpatched stock mouse ignores Category 0xFE safely
+    }
     try {
       await dev.sendFeatureReport(0, enterPkt);
     } catch {

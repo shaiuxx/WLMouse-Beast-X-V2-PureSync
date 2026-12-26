@@ -9,23 +9,35 @@
   </head>
   <body>
     <div class="chassis">
-      <!-- Custom Frameless Titlebar -->
+      <!-- Custom Frameless Titlebar (Retro VHS Broadcast Header) -->
       <header class="titlebar">
         <div class="brand-cluster">
-          <span class="brand-ring" aria-hidden="true"></span>
-          <span class="brand-name">PURESYNC</span>
-          <span id="brand-sub" class="brand-sub">BEAST X V2</span>
+          <div class="vhs-speed-bars" aria-hidden="true">
+            <span class="vhs-bar vhs-bar-red"></span>
+            <span class="vhs-bar vhs-bar-mag"></span>
+            <span class="vhs-bar vhs-bar-org"></span>
+            <span class="vhs-bar vhs-bar-amb"></span>
+          </div>
+          <div class="vhs-wordmark-wrap">
+            <span class="brand-name" data-text="PURESYNC">PURESYNC</span>
+            <span class="vhs-under-spectrum" aria-hidden="true"></span>
+          </div>
+          <div class="brand-meta-stack">
+            <span id="brand-sub" class="brand-sub">BEAST X V2</span>
+            <span class="brand-corp">HI-SPEED 8K SYNC SYSTEM</span>
+          </div>
         </div>
         <div class="titlebar-right no-drag">
+          <span class="vhs-deck-badge" aria-hidden="true">SP &middot; HI-FI</span>
           <button id="conn-pill" class="conn-pill is-disconnected" type="button" title="Connect or refresh WLMouse Beast X V2">
             <span id="conn-dot" class="conn-dot"></span>
             <span id="conn-label">Connect</span>
           </button>
           <button id="btn-min" class="win-btn" type="button" aria-label="Minimize" title="Minimize">
-            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 5h7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 5h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="square"/></svg>
           </button>
           <button id="btn-close" class="win-btn win-close" type="button" aria-label="Minimize to Tray" title="Hide to System Tray">
-            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2L2 8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2L2 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="square"/></svg>
           </button>
         </div>
       </header>
@@ -131,7 +143,10 @@
                       <span class="calib-label">Lift-Off Distance</span>
                       <span id="val-lod" class="mono-val">1.2 mm</span>
                     </div>
-                    <input id="rng-lod" class="lux-range" type="range" min="0" max="11" step="1" value="5" />
+                    <div class="vhs-fader">
+                      <input id="rng-lod" class="lux-range" type="range" min="0" max="11" step="1" value="5" />
+                      <div id="ticks-lod" class="vhs-fader-ticks" aria-hidden="true"></div>
+                    </div>
                   </div>
 
                   <div class="calib-cell">
@@ -139,7 +154,10 @@
                       <span class="calib-label">Click Debounce</span>
                       <span id="val-debounce" class="mono-val">0 ms</span>
                     </div>
-                    <input id="rng-debounce" class="lux-range" type="range" min="0" max="15" step="1" value="0" />
+                    <div class="vhs-fader">
+                      <input id="rng-debounce" class="lux-range" type="range" min="0" max="15" step="1" value="0" />
+                      <div id="ticks-debounce" class="vhs-fader-ticks" aria-hidden="true"></div>
+                    </div>
                   </div>
 
                   <div class="calib-cell">
@@ -147,7 +165,10 @@
                       <span class="calib-label" title="Double-click slider to reset to 0°">Angle Tune</span>
                       <span id="val-angle" class="mono-val">0&deg;</span>
                     </div>
-                    <input id="rng-angle" class="lux-range" type="range" min="-30" max="30" step="1" value="0" title="Double-click to reset to 0°" />
+                    <div class="vhs-fader">
+                      <input id="rng-angle" class="lux-range lux-range-bipolar" type="range" min="-30" max="30" step="1" value="0" title="Double-click to reset to 0°" />
+                      <div id="ticks-angle" class="vhs-fader-ticks" aria-hidden="true"></div>
+                    </div>
                   </div>
 
                   <div class="calib-cell calib-toggle-cell">
@@ -474,7 +495,7 @@
                     type="button"
                     title="Current PureSync version"
                   >
-                    v1.1.0-beta
+                    v1.1.0
                   </button>
                 </div>
               </section>

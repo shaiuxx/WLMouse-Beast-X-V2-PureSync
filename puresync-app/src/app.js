@@ -204,7 +204,7 @@ const state = {
   hasSavedPrefs: false,
   mouseAsleep: false,
   autoCheckUpdates: true,
-  appVersion: "1.1.0-beta",
+  appVersion: "1.1.0",
   repoUrl: "https://github.com/shaiuxx/WLMouse-Beast-X-V2-PureSync",
   releasesUrl: "https://github.com/shaiuxx/WLMouse-Beast-X-V2-PureSync/releases",
   updateChecking: false,
@@ -1026,7 +1026,33 @@ async function _doConnectAndSync({ promptIfEmpty = true, applyAuto = false } = {
   }
 }
 
-async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline = false } = {}) {
+let snapshotInFlight = null;
+let queuedSnapshotOpts = null;
+
+async function refreshHardwareSnapshot(opts = {}) {
+  if (snapshotInFlight) {
+    queuedSnapshotOpts = {
+      applyAuto: Boolean(queuedSnapshotOpts?.applyAuto || opts.applyAuto),
+      keepDesiredPipeline: Boolean(queuedSnapshotOpts?.keepDesiredPipeline || opts.keepDesiredPipeline),
+    };
+    return snapshotInFlight;
+  }
+  snapshotInFlight = (async () => {
+    await refreshHardwareSnapshotBody(opts);
+    while (queuedSnapshotOpts) {
+      const next = queuedSnapshotOpts;
+      queuedSnapshotOpts = null;
+      await refreshHardwareSnapshotBody(next);
+    }
+  })();
+  try {
+    return await snapshotInFlight;
+  } finally {
+    snapshotInFlight = null;
+  }
+}
+
+async function refreshHardwareSnapshotBody({ applyAuto = false, keepDesiredPipeline = false } = {}) {
   const tr = state.transport;
   if (!tr || state.flashing) return;
 
@@ -1112,7 +1138,8 @@ async function refreshHardwareSnapshot({ applyAuto = false, keepDesiredPipeline 
   if (state.slkSupported) {
     const lbl = await tr.getSensorLockFwLabel("normal").catch(() => "");
     state.fwLabel = lbl || `${state.fwVersion}-PureSync`;
-    state.mouseClSupported = /\bCL\b|PureSync/i.test(state.fwLabel);
+    const st85Probe = await tr.getNoSkipStats("normal").catch(() => ({ supported: false }));
+    state.mouseClSupported = Boolean(st85Probe?.hasR5Stats || /\bCL\b|PureSync/i.test(state.fwLabel));
 
     // When switching onboard profiles while PureSync is open, preserve user's active PureSync pipeline on the new profile
     if (keepDesiredPipeline && state.desiredMasterOn) {
@@ -1777,6 +1804,101 @@ function renderPerfCard() {
   }
   setSwitch($("#toggle-anglesnap"), state.angleSnap);
   syncSleepSelect($("#sel-sleep-main"), state.sleepSec);
+  syncVhsFaders();
+}
+
+function syncSingleRangeFill(el) {
+  if (!el) return;
+  const min = Number(el.min || 0);
+  const max = Number(el.max || 100);
+  const val = Number(el.value || 0);
+  const span = Math.max(1e-6, max - min);
+  const p = Math.max(0, Math.min(1, (val - min) / span));
+  const posAt = (frac) => `calc(5px + (100% - 10px) * ${frac.toFixed(4)})`;
+
+  if (el.classList.contains("lux-range-bipolar")) {
+    if (Math.abs(val) < 0.01) {
+      el.style.setProperty("--fill-a", "50%");
+      el.style.setProperty("--fill-mid", "50%");
+      el.style.setProperty("--fill-b", "50%");
+    } else if (val < 0) {
+      el.style.setProperty("--fill-a", posAt(p));
+      el.style.setProperty("--fill-mid", posAt((p + 0.5) * 0.5));
+      el.style.setProperty("--fill-b", "50%");
+    } else {
+      el.style.setProperty("--fill-a", "50%");
+      el.style.setProperty("--fill-mid", posAt((0.5 + p) * 0.5));
+      el.style.setProperty("--fill-b", posAt(p));
+    }
+    return;
+  }
+
+  if (p <= 0.0001) {
+    el.style.setProperty("--fill-a", "0px");
+    el.style.setProperty("--fill-mid", "0px");
+    el.style.setProperty("--fill-b", "0px");
+  } else {
+    el.style.setProperty("--fill-a", "0px");
+    el.style.setProperty("--fill-mid", posAt(p * 0.5));
+    el.style.setProperty("--fill-b", posAt(p));
+  }
+}
+
+function ensureTickStrip(el, count, majorSet, zeroIdx = -1) {
+  if (!el) return;
+  if (el.children.length === count) return;
+  el.innerHTML = "";
+  for (let i = 0; i < count; i++) {
+    const t = document.createElement("span");
+    t.className = "vhs-tick";
+    if (majorSet.has(i)) t.classList.add("is-major");
+    if (i === zeroIdx) t.classList.add("is-zero");
+    el.appendChild(t);
+  }
+}
+
+function syncVhsFaders() {
+  for (const r of $$(".lux-range")) {
+    syncSingleRangeFill(r);
+  }
+
+  const lodEl = $("#ticks-lod");
+  if (lodEl) {
+    ensureTickStrip(lodEl, 12, new Set([0, 3, 8, 11]));
+    const idx = Number($("#rng-lod")?.value ?? lodMmToIndex(state.lodMm));
+    for (let i = 0; i < 12; i++) {
+      const c = lodEl.children[i];
+      c.classList.toggle("is-lit", i <= idx);
+      c.classList.toggle("is-current", i === idx);
+    }
+  }
+
+  const debEl = $("#ticks-debounce");
+  if (debEl) {
+    ensureTickStrip(debEl, 16, new Set([0, 5, 10, 15]));
+    const val = Number($("#rng-debounce")?.value ?? state.debounceMs);
+    for (let i = 0; i < 16; i++) {
+      const c = debEl.children[i];
+      c.classList.toggle("is-lit", i > 0 && i <= val);
+      c.classList.toggle("is-current", i === val);
+    }
+  }
+
+  const angEl = $("#ticks-angle");
+  if (angEl) {
+    ensureTickStrip(angEl, 13, new Set([0, 3, 6, 9, 12]), 6);
+    const ang = Number($("#rng-angle")?.value ?? state.angleTuneDeg);
+    const nearestStep = ang === 0 ? 0 : Math.round(ang / 5) * 5 || (ang > 0 ? 5 : -5);
+    for (let i = 0; i < 13; i++) {
+      const tickDeg = -30 + i * 5;
+      const c = angEl.children[i];
+      const inSpan =
+        (ang < 0 && tickDeg >= ang && tickDeg < 0) ||
+        (ang > 0 && tickDeg <= ang && tickDeg > 0);
+      c.classList.toggle("is-lit", inSpan);
+      c.classList.toggle("is-current", tickDeg === nearestStep);
+    }
+  }
 }
 
 function renderPureSyncCards() {
@@ -2069,6 +2191,7 @@ function renderAll() {
   renderPerfCard();
   renderPureSyncCards();
   renderUpdatesCard();
+  syncVhsFaders();
 }
 
 // ---------- Dual-Bank USB-C Firmware Flashing (with Mandatory 3s Safety Countdown) ----------
@@ -2384,9 +2507,26 @@ function bindEvents() {
       state.pollingHz = hz;
       renderAll();
       await state.transport.setPollingRate(state.profileId, hz);
-      setStatus(`Polling rate set to ${hz} Hz`);
+      if (state.slkSupported && state.masterOn) {
+        await applyPipelineConfig(`Polling rate set to ${hz} Hz`);
+        if ([0x00, 0x20, 0x3f].includes(state.deadzoneByte)) {
+          await state.transport.writePawReg(0x06, 0x6b, state.deadzoneByte).catch(() => {});
+        }
+        if (state.reg0d4f === 0x81 || state.reg0d4f === 0x82) {
+          await state.transport.writePawReg(0x0d, 0x4f, state.reg0d4f).catch(() => {});
+          await state.transport.writePawReg(0x00, 0x47, 0x01).catch(() => {});
+        }
+      } else {
+        setStatus(`Polling rate set to ${hz} Hz`);
+      }
     });
   }
+
+  document.addEventListener("input", (e) => {
+    if (e.target?.classList?.contains("lux-range")) {
+      syncVhsFaders();
+    }
+  });
 
   // Onboard Calibration & Profile Controls (LOD, Debounce, Angle Tune, Angle Snap, Sleep Time, Profiles)
   $("#rng-lod")?.addEventListener("input", (e) => {

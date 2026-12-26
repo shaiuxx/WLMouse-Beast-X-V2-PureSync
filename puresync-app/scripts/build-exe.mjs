@@ -152,7 +152,7 @@ function buildSingleFileExe({ name, slug, description, unpackedDir, outExePath }
 async function main() {
   const name = "PureSync";
   const slug = "puresync";
-  const description = "PureSync — Precision Pipeline & Firmware Flasher for WLMouse Beast X V2";
+  const description = "PureSync: Precision Pipeline & Firmware Flasher for WLMouse Beast X V2";
   const distDir = path.join(appRoot, "dist");
   const stageDir = stageSource();
   const packTmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `puresync-pack-${slug}-`));

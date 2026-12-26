@@ -12,8 +12,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyCompany("PureSync")]
 [assembly: AssemblyCopyright("PureSync")]
-[assembly: AssemblyVersion("1.0.15.0")]
-[assembly: AssemblyFileVersion("1.0.15.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace PureSyncLauncher
 {
@@ -83,7 +83,9 @@ namespace PureSyncLauncher
         private int _pct;
         private Exception _error;
         private readonly Action<Action<int>> _work;
+        private readonly float _dpiScale;
         private readonly Font _brandFont;
+        private readonly Font _badgeFont;
         private readonly Font _subFont;
         private readonly Font _pctFont;
 
@@ -92,20 +94,55 @@ namespace PureSyncLauncher
         public SplashForm(Action<Action<int>> work)
         {
             _work = work;
-            _pct = 2;
+            _pct = 4;
+            float dpi = 96f;
+            try
+            {
+                using (Graphics g = CreateGraphics())
+                {
+                    if (g.DpiX > 0f) dpi = g.DpiX;
+                }
+            }
+            catch { }
+            _dpiScale = dpi / 96f;
+
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = true;
             TopMost = true;
             DoubleBuffered = true;
-            BackColor = Color.FromArgb(8, 8, 10);
-            ClientSize = new Size(348, 88);
+            BackColor = Color.FromArgb(9, 10, 14);
+            ClientSize = new Size(S(396), S(112));
             Text = "PureSync";
             try { Icon = Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName); } catch { }
 
-            _brandFont = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-            _subFont = new Font("Segoe UI", 8.5f, FontStyle.Regular);
-            _pctFont = new Font("Consolas", 8.5f, FontStyle.Bold);
+            _brandFont = CreateBestFont(new string[] { "Bahnschrift", "Segoe UI" }, 14.2f, FontStyle.Bold | FontStyle.Italic);
+            _badgeFont = CreateBestFont(new string[] { "Cascadia Mono", "Consolas" }, 7.4f, FontStyle.Bold);
+            _subFont = CreateBestFont(new string[] { "Cascadia Mono", "Consolas", "Segoe UI" }, 8.0f, FontStyle.Regular);
+            _pctFont = CreateBestFont(new string[] { "Cascadia Mono", "Consolas" }, 8.6f, FontStyle.Bold);
+        }
+
+        private int S(float px)
+        {
+            return (int)Math.Round(px * _dpiScale);
+        }
+
+        private static Font CreateBestFont(string[] families, float ptSize, FontStyle style)
+        {
+            for (int i = 0; i < families.Length; i++)
+            {
+                try
+                {
+                    Font f = new Font(families[i], ptSize, style);
+                    if (string.Equals(f.Name, families[i], StringComparison.OrdinalIgnoreCase))
+                    {
+                        return f;
+                    }
+                    f.Dispose();
+                }
+                catch { }
+            }
+            return new Font("Segoe UI", ptSize, style);
         }
 
         protected override void OnShown(EventArgs e)
@@ -154,54 +191,241 @@ namespace PureSyncLauncher
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Graphics g = e.Graphics;
+            RenderSplashSurface(e.Graphics, Width, Height, _dpiScale, _pct, _brandFont, _badgeFont, _subFont, _pctFont);
+        }
+
+        internal static void RenderSplashSurface(
+            Graphics g,
+            int w,
+            int h,
+            float scale,
+            int pct,
+            Font brandFont,
+            Font badgeFont,
+            Font subFont,
+            Font pctFont)
+        {
+            Func<float, int> sc = delegate(float v) { return (int)Math.Round(v * scale); };
+
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.FromArgb(8, 8, 10));
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
-            using (Pen borderPen = new Pen(Color.FromArgb(32, 255, 255, 255), 1f))
+            // Deep CRT Obsidian Background
+            using (LinearGradientBrush bg = new LinearGradientBrush(
+                new Rectangle(0, 0, Math.Max(1, w), Math.Max(1, h)),
+                Color.FromArgb(15, 15, 22),
+                Color.FromArgb(7, 8, 12),
+                90f))
             {
-                g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
-            }
-
-            using (Pen ringPen = new Pen(Color.FromArgb(220, 170, 104), 1.6f))
-            {
-                g.DrawEllipse(ringPen, 18, 19, 10, 10);
-            }
-            using (SolidBrush dotBrush = new SolidBrush(Color.FromArgb(242, 203, 146)))
-            {
-                g.FillEllipse(dotBrush, 21f, 22f, 4f, 4f);
+                g.FillRectangle(bg, 0, 0, w, h);
             }
 
-            using (SolidBrush textPrimary = new SolidBrush(Color.FromArgb(244, 244, 246)))
-            using (SolidBrush textMuted = new SolidBrush(Color.FromArgb(146, 150, 163)))
-            using (SolidBrush goldBright = new SolidBrush(Color.FromArgb(242, 203, 146)))
+            // Subtle Horizontal CRT Scanlines
+            int scanStep = Math.Max(2, sc(3f));
+            using (Pen scanPen = new Pen(Color.FromArgb(34, 0, 0, 0), 1f))
             {
-                g.DrawString("P U R E S Y N C", _brandFont, textPrimary, 34f, 16f);
-                g.DrawString("Preparing standalone app...", _subFont, textMuted, 18f, 41f);
-                string pctStr = _pct.ToString() + "%";
-                SizeF sz = g.MeasureString(pctStr, _pctFont);
-                g.DrawString(pctStr, _pctFont, goldBright, Width - 18f - sz.Width, 41f);
+                for (int y = sc(4f); y < h - 1; y += scanStep)
+                {
+                    g.DrawLine(scanPen, 1, y, w - 2, y);
+                }
             }
 
-            int barX = 18;
-            int barY = 65;
-            int barW = Width - 36;
-            int barH = 5;
-            using (SolidBrush trackBrush = new SolidBrush(Color.FromArgb(22, 255, 255, 255)))
+            // Top 3px Multi-Band VHS Spectrum Strip
+            int topBarH = Math.Max(2, sc(3f));
+            Color[] bandCols = new Color[]
             {
-                g.FillRectangle(trackBrush, barX, barY, barW, barH);
+                Color.FromArgb(255, 34, 56),
+                Color.FromArgb(225, 29, 116),
+                Color.FromArgb(255, 102, 26),
+                Color.FromArgb(255, 184, 0),
+                Color.FromArgb(37, 211, 102),
+                Color.FromArgb(42, 212, 255)
+            };
+            float[] bandStops = new float[] { 0f, 0.22f, 0.40f, 0.60f, 0.78f, 0.90f, 1.0f };
+            for (int i = 0; i < bandCols.Length; i++)
+            {
+                int x0 = (int)Math.Round(w * bandStops[i]);
+                int x1 = (int)Math.Round(w * bandStops[i + 1]);
+                if (x1 > x0)
+                {
+                    using (SolidBrush b = new SolidBrush(bandCols[i]))
+                    {
+                        g.FillRectangle(b, x0, 0, x1 - x0, topBarH);
+                    }
+                }
             }
-            int fillW = (int)Math.Round((barW * _pct) / 100.0);
+
+            // Slanted 4-Band Raster-Sliced VHS Speed Stripes (////)
+            float stripeTop = 18f * scale;
+            float stripeH = 24f * scale;
+            float skewDx = -6.5f * scale;
+            float sx = 22f * scale;
+            float[] widths = new float[] { 3.2f, 4.0f, 4.8f, 5.8f };
+            Color[] sCols = new Color[]
+            {
+                Color.FromArgb(255, 42, 62),
+                Color.FromArgb(236, 34, 120),
+                Color.FromArgb(255, 116, 32),
+                Color.FromArgb(255, 198, 56)
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                float bw = widths[i] * scale;
+                PointF[] poly = new PointF[]
+                {
+                    new PointF(sx, stripeTop),
+                    new PointF(sx + bw, stripeTop),
+                    new PointF(sx + bw + skewDx, stripeTop + stripeH),
+                    new PointF(sx + skewDx, stripeTop + stripeH)
+                };
+                using (SolidBrush sb = new SolidBrush(sCols[i]))
+                {
+                    g.FillPolygon(sb, poly);
+                }
+                sx += bw + (2.4f * scale);
+            }
+            // Horizontal VHS raster cuts across the slanted stripes
+            using (Pen cutPen = new Pen(Color.FromArgb(14, 14, 20), Math.Max(1f, 1.1f * scale)))
+            {
+                for (float cy = stripeTop + (3.2f * scale); cy < stripeTop + stripeH; cy += 4.2f * scale)
+                {
+                    g.DrawLine(cutPen, 12f * scale, cy, sx + 4f * scale, cy);
+                }
+            }
+
+            // Forward-Leaning Phosphor Wordmark ("PURESYNC") w/ Subtle RGB Chroma Fringe + Rainbow Underline
+            float wordX = sx + (4f * scale);
+            float wordY = 15f * scale;
+            using (SolidBrush redFringe = new SolidBrush(Color.FromArgb(175, 255, 36, 56)))
+            using (SolidBrush cyanFringe = new SolidBrush(Color.FromArgb(170, 42, 212, 255)))
+            using (SolidBrush creamText = new SolidBrush(Color.FromArgb(255, 252, 245)))
+            {
+                g.DrawString("PURESYNC", brandFont, redFringe, wordX - (1.2f * scale), wordY);
+                g.DrawString("PURESYNC", brandFont, cyanFringe, wordX + (1.2f * scale), wordY);
+                g.DrawString("PURESYNC", brandFont, creamText, wordX, wordY);
+            }
+
+            SizeF wordSz = g.MeasureString("PURESYNC", brandFont);
+            int ulX = (int)Math.Round(wordX + (2f * scale));
+            int ulY = (int)Math.Round(wordY + wordSz.Height - (1f * scale));
+            int ulW = Math.Max(20, (int)Math.Round(wordSz.Width - (6f * scale)));
+            int ulH = Math.Max(2, sc(2.5f));
+            using (LinearGradientBrush ulBrush = new LinearGradientBrush(
+                new Rectangle(ulX, ulY, ulW, ulH),
+                Color.FromArgb(255, 38, 56),
+                Color.FromArgb(42, 212, 255),
+                0f))
+            {
+                ColorBlend cb = new ColorBlend(5);
+                cb.Colors = new Color[]
+                {
+                    Color.FromArgb(255, 38, 56),
+                    Color.FromArgb(255, 112, 28),
+                    Color.FromArgb(255, 192, 32),
+                    Color.FromArgb(42, 218, 120),
+                    Color.FromArgb(42, 212, 255)
+                };
+                cb.Positions = new float[] { 0f, 0.28f, 0.55f, 0.78f, 1f };
+                ulBrush.InterpolationColors = cb;
+                g.FillRectangle(ulBrush, ulX, ulY, ulW, ulH);
+            }
+
+            // Top-Right Cyan VFD Deck Badge ("SP · HI-FI")
+            string deckTxt = "SP \u00B7 HI-FI";
+            SizeF deckSz = g.MeasureString(deckTxt, badgeFont);
+            int badgePadX = sc(6f);
+            int badgePadY = sc(3f);
+            int badgeW = (int)Math.Ceiling(deckSz.Width) + badgePadX * 2;
+            int badgeH = (int)Math.Ceiling(deckSz.Height) + badgePadY * 2;
+            int badgeX = w - sc(18f) - badgeW;
+            int badgeY = sc(19f);
+            using (SolidBrush badgeBg = new SolidBrush(Color.FromArgb(190, 7, 20, 28)))
+            using (Pen badgePen = new Pen(Color.FromArgb(92, 76, 228, 255), 1f))
+            using (SolidBrush badgeFg = new SolidBrush(Color.FromArgb(76, 228, 255)))
+            {
+                g.FillRectangle(badgeBg, badgeX, badgeY, badgeW, badgeH);
+                g.DrawRectangle(badgePen, badgeX, badgeY, badgeW, badgeH);
+                g.DrawString(deckTxt, badgeFont, badgeFg, badgeX + badgePadX, badgeY + badgePadY);
+            }
+
+            // Status Line + Glowing Tabular Percentage Readout
+            float subY = 58f * scale;
+            using (SolidBrush mutedBrush = new SolidBrush(Color.FromArgb(172, 164, 156)))
+            using (SolidBrush amberBrush = new SolidBrush(Color.FromArgb(255, 208, 92)))
+            {
+                g.DrawString("LOADING STANDALONE RUNTIME...", subFont, mutedBrush, 18f * scale, subY);
+                string pctStr = pct.ToString() + "%";
+                SizeF pctSz = g.MeasureString(pctStr, pctFont);
+                g.DrawString(pctStr, pctFont, amberBrush, w - (18f * scale) - pctSz.Width, subY - (0.5f * scale));
+            }
+
+            // Recessed VHS Phosphor Progress Track + Step Pick-Point Ticks
+            int barX = sc(18f);
+            int barY = sc(82f);
+            int barW = w - sc(36f);
+            int barH = Math.Max(5, sc(6f));
+            using (SolidBrush wellBrush = new SolidBrush(Color.FromArgb(5, 6, 10)))
+            using (Pen wellPen = new Pen(Color.FromArgb(44, 255, 236, 210), 1f))
+            {
+                g.FillRectangle(wellBrush, barX, barY, barW, barH);
+                g.DrawRectangle(wellPen, barX, barY, barW, barH);
+            }
+
+            int fillW = (int)Math.Round(((barW - 2) * Math.Max(0, Math.Min(100, pct))) / 100.0);
             if (fillW > 0)
             {
+                Rectangle fillRect = new Rectangle(barX + 1, barY + 1, Math.Max(2, fillW), Math.Max(2, barH - 2));
                 using (LinearGradientBrush fillBrush = new LinearGradientBrush(
-                    new Rectangle(barX, barY, Math.Max(2, fillW), barH),
-                    Color.FromArgb(220, 170, 104),
-                    Color.FromArgb(242, 203, 146),
+                    new Rectangle(barX, barY, Math.Max(4, barW), barH),
+                    Color.FromArgb(230, 41, 59),
+                    Color.FromArgb(255, 204, 70),
                     0f))
                 {
-                    g.FillRectangle(fillBrush, barX, barY, fillW, barH);
+                    ColorBlend fcb = new ColorBlend(3);
+                    fcb.Colors = new Color[]
+                    {
+                        Color.FromArgb(230, 41, 59),
+                        Color.FromArgb(255, 109, 36),
+                        Color.FromArgb(255, 208, 76)
+                    };
+                    fcb.Positions = new float[] { 0f, 0.52f, 1f };
+                    fillBrush.InterpolationColors = fcb;
+                    g.FillRectangle(fillBrush, fillRect);
                 }
+
+                // Bright Cream Phosphor Leading Head
+                int headW = Math.Max(2, sc(2.5f));
+                int headX = barX + 1 + fillRect.Width - headW;
+                if (headX >= barX + 1)
+                {
+                    using (SolidBrush headBrush = new SolidBrush(Color.FromArgb(235, 255, 248, 220)))
+                    {
+                        g.FillRectangle(headBrush, headX, barY + 1, headW, Math.Max(2, barH - 2));
+                    }
+                }
+            }
+
+            // 21 Evenly Spaced Pick-Point Ticks underneath the Progress Track (every 5%)
+            int tickY = barY + barH + Math.Max(2, sc(3f));
+            for (int t = 0; t <= 20; t++)
+            {
+                int tx = barX + (int)Math.Round((barW * t) / 20.0);
+                bool major = (t % 5) == 0;
+                int th = major ? Math.Max(3, sc(4f)) : Math.Max(2, sc(2.5f));
+                bool lit = (t * 5) <= pct;
+                Color tc = lit
+                    ? Color.FromArgb(215, 255, 152, 48)
+                    : Color.FromArgb(major ? 96 : 54, 255, 236, 210);
+                using (Pen tp = new Pen(tc, Math.Max(1f, 1.3f * scale)))
+                {
+                    g.DrawLine(tp, tx, tickY, tx, tickY + th);
+                }
+            }
+
+            // Outer Warm CRT Chassis Bezel
+            using (Pen borderPen = new Pen(Color.FromArgb(46, 255, 232, 204), 1f))
+            {
+                g.DrawRectangle(borderPen, 0, 0, w - 1, h - 1);
             }
         }
 
@@ -210,6 +434,7 @@ namespace PureSyncLauncher
             if (disposing)
             {
                 _brandFont.Dispose();
+                _badgeFont.Dispose();
                 _subFont.Dispose();
                 _pctFont.Dispose();
             }

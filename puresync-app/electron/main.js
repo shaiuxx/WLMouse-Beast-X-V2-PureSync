@@ -1,5 +1,5 @@
 /**
- * PureSync — Frameless Desktop Host (Electron + Guarded WebHID + COOP/COEP)
+ * PureSync: Frameless Desktop Host (Electron + Guarded WebHID + COOP/COEP)
  *
  * Strictly permits WLMouse Beast X V2 (VID 0x36A7) ONLY.
  */
@@ -22,8 +22,8 @@ const SRC_ROOT = path.join(APP_ROOT, "src");
 
 const ALLOWED_WLMOUSE_VID = 0x36a7;
 
-const COMPACT_WIDTH = 886;
-const BASE_WIN_HEIGHT = 876;
+const COMPACT_WIDTH = 936;
+const BASE_WIN_HEIGHT = 898;
 const MIN_WIN_HEIGHT = 540;
 
 const MIME_TYPES = {
@@ -219,7 +219,7 @@ function createSystemTray() {
       ? nativeImage.createFromPath(iconCandidate)
       : nativeImage.createEmpty();
     appTray = new Tray(img);
-    appTray.setToolTip("PureSync — WLMouse Beast X V2");
+    appTray.setToolTip("PureSync: WLMouse Beast X V2");
     const menu = Menu.buildFromTemplate([
       {
         label: "Open PureSync",
@@ -351,6 +351,9 @@ function createWindow(startUrl) {
             await new Promise((r) => setTimeout(r, 250));
           }
           if (smokeShotPath) {
+            await mainWindow.webContents.executeJavaScript(
+              `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`
+            );
             const img = await mainWindow.webContents.capturePage();
             fs.mkdirSync(path.dirname(smokeShotPath), { recursive: true });
             fs.writeFileSync(smokeShotPath, img.toPNG());
@@ -563,7 +566,7 @@ if (!gotLock) {
         await mainWindow.webContents.executeJavaScript(
           `(async () => {
             if (!navigator.hid) return;
-            for (const pid of [0xa857, 0xa856, 0xb857]) {
+            for (const pid of [0xa857, 0xa856, 0xb857, 0xb856]) {
               for (let i = 0; i < 3; i++) {
                 try {
                   const res = await navigator.hid.requestDevice({ filters: [{ vendorId: 0x36a7, productId: pid }] });
